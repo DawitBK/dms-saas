@@ -1,0 +1,67 @@
+/**
+ * Every text-length limit a person can run into in DMS, as the BROWSER knows it: form inputs read their maxLength from here, so typing stops where the server
+ * would refuse instead of the person finding out after submitting.
+ *
+ * Each number is the backend validator's own (and, where the column is narrower, the column's). `backend/tests/frontendLimitsParity.test.ts` reads THIS file and
+ * the backend sources, and fails if any number here differs from the validator it names, so the two layers cannot drift apart unnoticed.
+ * A new limited field: add it here, add it to that test's table, give the input `maxLength={DMS_LIMITS.<key>}`.
+ */
+export const DMS_LIMITS = {
+  documentTitle: 255,
+  documentChangeSummary: 2000,
+  classificationReason: 2000,
+  bundleName: 255,
+  bundleDescription: 2000,
+  departmentName: 255,
+  departmentDescription: 1000,
+  departmentCode: 10,
+  documentTypeName: 255,
+  documentTypeCode: 10,
+  signatoryRole: 100,
+  userFirstName: 100,
+  userLastName: 100,
+  userEmail: 255,
+  roleDescription: 255,
+  tenantId: 100,
+  tenantName: 255,
+  orgUnitName: 255,
+  folderName: 255,
+  orgUnitCode: 30,
+  retentionCode: 50,
+  retentionName: 255,
+  retentionTriggerEvent: 100,
+  retentionDisposalAction: 100,
+  retentionAuthority: 255,
+  workflowName: 255,
+  workflowVersion: 20,
+  approvalChainName: 255,
+  approvalComment: 4000,
+  approvalReason: 2000,
+  approvalFindings: 8000,
+  delegateReason: 500,
+  auditAckReason: 2000,
+  letterComment: 2000,
+  letterReason: 2000,
+  letterNotes: 2000,
+  correspondent: 500,
+  correspondentOrganization: 500,
+  correspondentLocation: 500,
+  correspondentEmail: 320,
+  recipientName: 500,
+  recipientAddress: 1000,
+  trackingReference: 255,
+  signerName: 255,
+  signerEmail: 255,
+  signingReason: 2000,
+  commentBody: 5000,
+  savedSearchName: 255,
+  legalHoldCaseReference: 50,
+  legalHoldDescription: 2000,
+  legalHoldBasis: 1000,
+  legalHoldCustodian: 255,
+  legalHoldExpectedDuration: 255,
+  legalHoldClosureRef: 100,
+  legalHoldReleaseReason: 1000,
+} as const;
+
+export type DmsLimitKey = keyof typeof DMS_LIMITS;

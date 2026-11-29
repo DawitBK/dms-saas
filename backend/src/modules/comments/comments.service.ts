@@ -23,7 +23,7 @@ const MAX_BODY = 5000;
 // other module in this codebase uses (schema.parse() inside the service).
 const createCommentSchema = z.object({
   body: z.string().trim().min(1, "Comment body is required").max(MAX_BODY, `Comment exceeds ${MAX_BODY} characters`),
-  parentId: z.string().uuid().nullable().optional(),
+  parentId: z.string().guid().nullable().optional(),
 });
 
 function toView(c: any) {

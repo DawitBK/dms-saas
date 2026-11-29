@@ -35,6 +35,7 @@ import { useDepartments, useDocumentTypes, useOrgUnits } from '../../../shared/h
 import { useResetOnChange } from '../../../shared/hooks/useResetOnChange';
 import { CLASSIFICATIONS, CLASSIFICATION_BADGE, CLASSIFICATION_LABEL, type Classification } from '../../../shared/lib/classification';
 
+import { DMS_LIMITS } from '../../../shared/lib/limits';
 const STATUS_COLORS: Record<string, string> = {
   DRAFT: 'bg-surface-raised text-text-muted',
   ACTIVE: 'bg-emerald-500/15 text-emerald-500',
@@ -543,7 +544,7 @@ export default function SearchPage() {
 
                   {showSaveForm && (
                     <div className="flex gap-2 bg-indigo-50 rounded-xl p-3 border border-indigo-100">
-                      <input
+                      <input maxLength={DMS_LIMITS.savedSearchName}
                         type="text"
                         placeholder="Name this search..."
                         value={saveSearchName}

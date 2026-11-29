@@ -180,7 +180,7 @@ export async function listAssignableUsers(
 const stepInputSchema = z
   .object({
     stepType: z.enum(["REVIEW", "APPROVE"]),
-    assignedUserId: z.string().uuid().optional(),
+    assignedUserId: z.string().guid().optional(),
     assignedRole: z.string().min(2).max(100).optional(),
     slaHours: z.number().int().min(1).max(24 * 90).optional(),
   })
@@ -197,12 +197,12 @@ const decisionSchema = z.object({
   comment: z.string().max(4000).optional(),
   // D6: on the FINAL approve of an item whose type has auditPolicy
   // required/optional, the final approver picks a named auditor.
-  auditorUserId: z.string().uuid().optional(),
+  auditorUserId: z.string().guid().optional(),
 });
 
 const reassignSchema = z
   .object({
-    assignedUserId: z.string().uuid().optional(),
+    assignedUserId: z.string().guid().optional(),
     assignedRole: z.string().min(2).max(100).optional(),
     reason: z.string().min(10).max(2000),
   })
@@ -211,19 +211,19 @@ const reassignSchema = z
   });
 
 const templateSchema = z.object({
-  documentTypeId: z.string().uuid().optional(),
-  formTemplateId: z.string().uuid().optional(),
+  documentTypeId: z.string().guid().optional(),
+  formTemplateId: z.string().guid().optional(),
   // Recipe scope: department / org unit it applies to (both empty = tenant-wide); forFormTemplates = the recipe that
   // approves form TEMPLATES themselves (audit E6).
-  departmentId: z.string().uuid().nullish(),
-  orgUnitId: z.string().uuid().nullish(),
+  departmentId: z.string().guid().nullish(),
+  orgUnitId: z.string().guid().nullish(),
   forFormTemplates: z.boolean().optional(),
   // A catch-all recipe: no document type, no form template. Applies to everything at its scope that has no recipe of its own.
   isDefault: z.boolean().optional(),
   name: z.string().min(1).max(255),
   steps: z
     .array(
-      stepInputSchema.innerType().extend({ locked: z.boolean().optional() }).refine(
+      stepInputSchema.extend({ locked: z.boolean().optional() }).refine(
         (s) => Boolean(s.assignedUserId) !== Boolean(s.assignedRole),
         { message: "Provide exactly one of assignedUserId or assignedRole" },
       ),
@@ -784,7 +784,7 @@ export async function getSubmitPrefill(itemType: ApprovalItemType, itemId: strin
 // ─── Submit (D1) ──────────────────────────────────────────────────────────────
 
 /**
- * audit 2026-07-26 #8: approvals never called
+ * Documentations/audits/AUDIT-FINDINGS-2026-07-26.md #8: approvals never called
  * enqueueWebsocketEvent/emitDomainEvent at all — the frontend's
  * EVENT_TYPE_TO_QUERY_KEYS map (RealtimeBridge.tsx) has no entry for
  * ['approval-chain', ...] query keys either, so a second approver or the
@@ -1050,7 +1050,7 @@ export async function decideStep(chainId: string, stepId: string, input: unknown
     );
   }
 
-  // audit 2026-08-11 lifecycle sweep #2: legal hold blocked direct
+  // AUDIT-FINDINGS-2026-08-11 lifecycle sweep #2: legal hold blocked direct
   // edits (checkout, version upload, rollback, archive, publish, delete —
   // all via requireLegalHoldClear) but not approval-chain progression, so a
   // document could be placed on hold mid-review and still approve/decline

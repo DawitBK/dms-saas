@@ -6,6 +6,7 @@ import { Pencil, Plus, Shield, Trash2, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { apiClient } from '@/shared/lib/apiClient';
 
+import { DMS_LIMITS } from '../../shared/lib/limits';
 interface Role {
   id: string;
   name: string;
@@ -67,7 +68,7 @@ function NewRoleForm({ onDone, onCreated }: { onDone: () => void; onCreated: (ro
           Uppercase letters, digits, and underscores only (e.g. REGIONAL_AUDITOR)
         </p>
       </div>
-      <input
+      <input maxLength={DMS_LIMITS.roleDescription}
         value={description}
         onChange={(e) => setDescription(e.target.value)}
         placeholder="Description (optional)"

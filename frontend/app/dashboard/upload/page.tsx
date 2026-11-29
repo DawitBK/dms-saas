@@ -26,6 +26,7 @@ import { useMyDepartments } from '../../../shared/hooks/useMyDepartments';
 import { WHO_CAN_OPEN } from '../../../features/documents/ClassificationControl';
 import { CLASSIFICATIONS, CLASSIFICATION_LABEL, type Classification } from '../../../shared/lib/classification';
 
+import { DMS_LIMITS } from '../../../shared/lib/limits';
 type FolderNode = {
   id: string;
   name: string;
@@ -704,7 +705,7 @@ function UploadPageInner() {
                       <label className="block text-sm font-medium text-text-secondary">
                         Document Title
                       </label>
-                      <input
+                      <input maxLength={DMS_LIMITS.documentTitle}
                         type="text"
                         name="title"
                         value={formData.title || ''}

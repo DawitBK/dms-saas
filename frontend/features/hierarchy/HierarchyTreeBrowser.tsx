@@ -21,6 +21,7 @@ import { usePermissions } from '@/shared/hooks/usePermissions';
 import { PERMISSIONS } from '@/shared/lib/permissions';
 import { HierarchyBreadcrumb } from '@/shared/components/HierarchyBreadcrumb';
 import { moduleTreeCache, isTreeCacheFresh } from '@/shared/lib/hierarchyTreeCache';
+import { DMS_LIMITS } from '../../shared/lib/limits';
 
 type NodeType = 'tenant' | 'orgUnit' | 'department' | 'folder';
 
@@ -814,6 +815,7 @@ export function HierarchyTreeBrowser({ onNodeSelect, mode = 'browse', tenantName
                 type="text"
                 className="w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 mb-2 font-mono uppercase"
                 placeholder="Code (e.g. HQ, FIN)"
+                maxLength={dialog.kind === 'org-unit-create' ? DMS_LIMITS.orgUnitCode : DMS_LIMITS.departmentCode}
                 value={dialog.code}
                 onChange={e => setDialog(d => d && (d.kind === 'org-unit-create' || d.kind === 'department-create') ? { ...d, code: e.target.value.toUpperCase() } : d)}
               />
@@ -837,6 +839,7 @@ export function HierarchyTreeBrowser({ onNodeSelect, mode = 'browse', tenantName
               type="text"
               className="w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
               placeholder="Name"
+              maxLength={dialog.kind === 'org-unit-create' ? DMS_LIMITS.orgUnitName : dialog.kind === 'department-create' ? DMS_LIMITS.departmentName : DMS_LIMITS.folderName}
               value={dialog.name}
               onChange={e => setDialog(d => d ? { ...d, name: e.target.value } : d)}
               onKeyDown={e => {

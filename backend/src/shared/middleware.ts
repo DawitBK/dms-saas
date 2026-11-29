@@ -34,6 +34,45 @@ export function requestIdMiddleware(req: Request, res: Response, next: NextFunct
 const pinoHttp = pinoHttpDefault as unknown as typeof import("pino-http").default;
 export const requestLogger = pinoHttp({ logger });
 
+/**
+ * The 4xx answers Express and body-parser raise THEMSELVES (http-errors instances: `expose: true`, a 4xx `status`), which used to fall
+ * through to the 500 catch-all below and page the administrators with a false "the team has been notified":
+ *   - a path parameter with a malformed percent-escape (`GET /users/%`): Express throws a URIError "Failed to decode param" with status 400 on
+ *     EVERY route that has an `:id`;
+ *   - a request body with a content-encoding or charset the parser does not support (`Content-Encoding: br`, `charset=utf-7`): 415;
+ *   - an aborted upload (`request.aborted`), a wrong declared length (`request.size.invalid`), too many parameters (413), a failed body check (403).
+ * Apart from that URIError, only errors that say `expose` are passed on: an UPSTREAM call's error (an AxiosError carrying the other service's 401) must never become this
+ * server's answer. The text is fixed here, never the library's own message.
+ */
+export function clientHttpError(error: unknown): { status: number; code: string; message: string } | null {
+  if (!error || typeof error !== "object") return null;
+  const e = error as { status?: unknown; statusCode?: unknown; expose?: unknown; type?: unknown; message?: unknown };
+  // Express's own param-decoding failure is a plain URIError that carries `status: 400` but NO `expose` flag, so it is recognised by what it is.
+  if (error instanceof URIError && e.status === 400 && typeof e.message === "string" && e.message.startsWith("Failed to decode param")) {
+    return { status: 400, code: "ERR-INVALID-PARAMETER", message: "A path parameter is not valid URL-encoded text" };
+  }
+  if (e.expose !== true) return null;
+  const raw = typeof e.statusCode === "number" ? e.statusCode : typeof e.status === "number" ? e.status : 0;
+  if (raw < 400 || raw > 499) return null;
+  const type = typeof e.type === "string" ? e.type : "";
+  if (typeof e.message === "string" && e.message.startsWith("Failed to decode param")) {
+    return { status: 400, code: "ERR-INVALID-PARAMETER", message: "A path parameter is not valid URL-encoded text" };
+  }
+  if (type === "encoding.unsupported" || type === "charset.unsupported" || raw === 415) {
+    return { status: 415, code: "ERR-UNSUPPORTED-MEDIA-TYPE", message: "The request's content encoding or character set is not supported" };
+  }
+  if (type === "parameters.too.many" || raw === 413) {
+    return { status: 413, code: "ERR-PAYLOAD-TOO-LARGE", message: "The request is too large" };
+  }
+  if (type === "request.aborted") {
+    return { status: 400, code: "ERR-REQUEST-ABORTED", message: "The request was cancelled before it finished" };
+  }
+  if (type === "entity.verify.failed" || raw === 403) {
+    return { status: 403, code: "ERR-FORBIDDEN", message: "The request was refused" };
+  }
+  return { status: raw, code: "ERR-BAD-REQUEST", message: "The request could not be processed" };
+}
+
 export function errorHandler(error: unknown, req: Request, res: Response, _next: NextFunction) {
   if (error instanceof AppError) {
     res.status(error.statusCode).json({ error: { code: error.code, message: error.message, details: error.details } });
@@ -81,6 +120,19 @@ export function errorHandler(error: unknown, req: Request, res: Response, _next:
   }
   if (bodyParserErrorType === "entity.too.large") {
     res.status(413).json({ error: { code: "ERR-PAYLOAD-TOO-LARGE", message: "The request body is too large" } });
+    return;
+  }
+  // A model-level validation failure (e.g. "query cannot be an array or an object") is bad input, like a ZodError: 400 with the field named, never a 500 + alert.
+  if (error instanceof Error && error.name === "SequelizeValidationError") {
+    const items = (error as unknown as { errors?: Array<{ path?: string | null; message?: string }> }).errors ?? [];
+    const fieldErrors: Record<string, string[]> = {};
+    for (const it of items) (fieldErrors[it.path ?? "value"] ??= []).push(String(it.message ?? "is not valid"));
+    res.status(400).json({ error: { code: "ERR-VALIDATION", message: "Validation failed", details: { fieldErrors, formErrors: [] } } });
+    return;
+  }
+  const clientError = clientHttpError(error);
+  if (clientError) {
+    res.status(clientError.status).json({ error: { code: clientError.code, message: clientError.message } });
     return;
   }
 

@@ -29,6 +29,7 @@ import {
   type AssignableSigner,
 } from '../../../features/signing/internalApi';
 
+import { DMS_LIMITS } from '../../../shared/lib/limits';
 type Recipient = { id: string; name: string; email: string; status: string; orderIndex: number };
 type SigningRequest = { id: string; status: string; orderingMode: 'parallel' | 'serial'; recipients?: Recipient[]; fields?: Array<{ id: string; recipientId: string; fieldType: string }> };
 type FolderNode = { id: string; name: string; path: string; level: number };
@@ -595,8 +596,8 @@ export default function SigningPage() {
                                   </div>
                                 ) : (
                                   <div className="grid flex-1 grid-cols-1 gap-2 md:grid-cols-2">
-                                    <input value={r.name} onChange={(e) => setRecipients((list) => list.map((x, i) => i === index ? { ...x, name: e.target.value } : x))} className="ui-input" placeholder="External signer name" />
-                                    <input value={r.email} onChange={(e) => setRecipients((list) => list.map((x, i) => i === index ? { ...x, email: e.target.value } : x))} className="ui-input" placeholder="email@example.com" />
+                                    <input maxLength={DMS_LIMITS.signerName} value={r.name} onChange={(e) => setRecipients((list) => list.map((x, i) => i === index ? { ...x, name: e.target.value } : x))} className="ui-input" placeholder="External signer name" />
+                                    <input maxLength={DMS_LIMITS.userEmail} value={r.email} onChange={(e) => setRecipients((list) => list.map((x, i) => i === index ? { ...x, email: e.target.value } : x))} className="ui-input" placeholder="email@example.com" />
                                   </div>
                                 )}
                                 <button
@@ -774,7 +775,7 @@ export default function SigningPage() {
             Declining is a hard rejection for {declineTarget?.recipient.name} — the sender will need to void and
             re-send the request. A reason is optional but recorded on the recipient&apos;s status.
           </p>
-          <textarea
+          <textarea maxLength={DMS_LIMITS.signingReason}
             value={declineReason}
             onChange={(e) => setDeclineReason(e.target.value)}
             placeholder="Reason for declining (optional)"

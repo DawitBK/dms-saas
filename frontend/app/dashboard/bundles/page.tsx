@@ -23,6 +23,7 @@ import { PaginationControls } from '../../../shared/components/ui/PaginationCont
 import { useUIStore } from '../../../state/ui.store';
 import { listBundles, createBundle, type DocumentBundle } from '../../../features/bundles/api';
 
+import { DMS_LIMITS } from '../../../shared/lib/limits';
 const BUNDLES_PAGE_SIZE = 15;
 
 function safeDate(value: unknown, fmt: string): string {
@@ -73,11 +74,11 @@ function NewBundleModal({ onClose, onCreated }: { onClose: () => void; onCreated
             <label className="block text-xs font-semibold text-text-secondary uppercase tracking-wider mb-1.5">
               Name <span className="text-rose-500">*</span>
             </label>
-            <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Q3 Procurement Package" className="ui-input w-full text-sm" />
+            <input maxLength={DMS_LIMITS.bundleName} autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Q3 Procurement Package" className="ui-input w-full text-sm" />
           </div>
           <div>
             <label className="block text-xs font-semibold text-text-secondary uppercase tracking-wider mb-1.5">Description</label>
-            <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional" className="ui-input w-full resize-none text-sm" />
+            <textarea maxLength={DMS_LIMITS.bundleDescription} rows={2} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional" className="ui-input w-full resize-none text-sm" />
           </div>
           {Boolean(error) && <InlineError error={error} message={getErrorMessage(error, 'Could not create bundle')} />}
         </div>

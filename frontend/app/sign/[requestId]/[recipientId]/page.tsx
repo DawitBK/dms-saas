@@ -23,6 +23,7 @@ import { SignaturePad } from '../../../../features/signing/components/SignatureP
 import { signingErrorMessage } from '../../../../features/signing/errors';
 import { useResetOnChange } from '../../../../shared/hooks/useResetOnChange';
 
+import { DMS_LIMITS } from '../../../../shared/lib/limits';
 const FIELD_LABELS: Record<string, string> = {
   signature: 'Signature',
   initial: 'Initials',
@@ -297,7 +298,7 @@ function SignContent({ requestId, recipientId }: { requestId: string; recipientI
           <label className="block text-[12px] font-semibold uppercase tracking-wide text-slate-400" htmlFor="decline-reason">
             Reason for declining (optional)
           </label>
-          <textarea
+          <textarea maxLength={DMS_LIMITS.signingReason}
             id="decline-reason"
             value={declineReason}
             onChange={(e) => setDeclineReason(e.target.value)}

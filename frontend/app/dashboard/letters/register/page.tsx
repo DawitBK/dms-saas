@@ -15,6 +15,7 @@ import { PERMISSIONS } from '../../../../shared/lib/permissions';
 import { apiClient } from '../../../../shared/lib/apiClient';
 import { letterErrorMessage } from '@/features/letters/errors';
 
+import { DMS_LIMITS } from '../../../../shared/lib/limits';
 type UserOption = { id: string; firstName: string; lastName: string; email: string };
 
 export default function RegisterIncomingPage() {
@@ -148,19 +149,19 @@ export default function RegisterIncomingPage() {
               </label>
               <label className="block">
                 <span className="text-[12px] font-medium" style={{ color: 'var(--text-secondary)' }}>Sender (person) *</span>
-                <input value={form.correspondent} onChange={set('correspondent')} className="ui-input mt-1 w-full" />
+                <input maxLength={DMS_LIMITS.correspondent} value={form.correspondent} onChange={set('correspondent')} className="ui-input mt-1 w-full" />
               </label>
               <label className="block">
                 <span className="text-[12px] font-medium" style={{ color: 'var(--text-secondary)' }}>Sender organization</span>
-                <input value={form.correspondentOrganization} onChange={set('correspondentOrganization')} className="ui-input mt-1 w-full" />
+                <input maxLength={DMS_LIMITS.correspondentOrganization} value={form.correspondentOrganization} onChange={set('correspondentOrganization')} className="ui-input mt-1 w-full" />
               </label>
               <label className="block">
                 <span className="text-[12px] font-medium" style={{ color: 'var(--text-secondary)' }}>Sender location</span>
-                <input value={form.correspondentLocation} onChange={set('correspondentLocation')} className="ui-input mt-1 w-full" placeholder="e.g. Example City, Exampleland" />
+                <input maxLength={DMS_LIMITS.correspondentLocation} value={form.correspondentLocation} onChange={set('correspondentLocation')} className="ui-input mt-1 w-full" placeholder="e.g. Example City, Exampleland" />
               </label>
               <label className="block">
                 <span className="text-[12px] font-medium" style={{ color: 'var(--text-secondary)' }}>Sender email</span>
-                <input type="email" value={form.correspondentEmail} onChange={set('correspondentEmail')} className="ui-input mt-1 w-full" placeholder="for reply / reference" />
+                <input maxLength={DMS_LIMITS.correspondentEmail} type="email" value={form.correspondentEmail} onChange={set('correspondentEmail')} className="ui-input mt-1 w-full" placeholder="for reply / reference" />
               </label>
               <label className="block">
                 <span className="text-[12px] font-medium" style={{ color: 'var(--text-secondary)' }}>Date received</span>

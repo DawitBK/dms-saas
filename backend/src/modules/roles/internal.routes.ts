@@ -1,4 +1,4 @@
-// Internal admin API for the IdP's admin console (its admin router)
+// Internal admin API for the IdP's admin console (IdP/identity/src/admin/router.ts)
 // to manage DMS role permissions and per-user permission overrides on an
 // admin's behalf. Authenticated by a shared secret (shared/internalAuth.ts),
 // not a user JWT — the IdP has no DMS user session to act under. Mounted
@@ -67,7 +67,7 @@ const resolveRoleMappingsSchema = z.object({
 });
 
 const departmentAssignmentsSchema = z.object({
-  departmentIds: z.array(z.string().uuid()).max(200),
+  departmentIds: z.array(z.string().guid()).max(200),
 });
 
 async function getRoleMappings(groupDn: string): Promise<string[]> {

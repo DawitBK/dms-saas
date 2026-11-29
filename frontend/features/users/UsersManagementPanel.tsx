@@ -50,6 +50,7 @@ import {
 import { useResetOnChange } from '../../shared/hooks/useResetOnChange';
 import { getErrorMessage as parseApiError } from '../../shared/lib/errorMessage';
 
+import { DMS_LIMITS } from '../../shared/lib/limits';
 function formatDate(value?: string | null) {
   if (!value) return '—';
   try { return new Date(value).toLocaleString(); } catch { return value; }
@@ -1322,16 +1323,16 @@ export function UsersManagementPanel() {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-text-secondary uppercase tracking-wider mb-1.5">First name *</label>
-              <input className="ui-input" value={form.firstName} onChange={e => setForm({ ...form, firstName: e.target.value })} />
+              <input maxLength={DMS_LIMITS.userFirstName} className="ui-input" value={form.firstName} onChange={e => setForm({ ...form, firstName: e.target.value })} />
             </div>
             <div>
               <label className="block text-xs font-semibold text-text-secondary uppercase tracking-wider mb-1.5">Last name *</label>
-              <input className="ui-input" value={form.lastName} onChange={e => setForm({ ...form, lastName: e.target.value })} />
+              <input maxLength={DMS_LIMITS.userLastName} className="ui-input" value={form.lastName} onChange={e => setForm({ ...form, lastName: e.target.value })} />
             </div>
           </div>
           <div>
             <label className="block text-xs font-semibold text-text-secondary uppercase tracking-wider mb-1.5">Email *</label>
-            <input className="ui-input" type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} />
+            <input maxLength={DMS_LIMITS.userEmail} className="ui-input" type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} />
           </div>
           <label className="flex items-center gap-2 text-sm text-text-secondary">
             <input type="checkbox" checked={form.isActive} onChange={e => setForm({ ...form, isActive: e.target.checked })} /> Active account
@@ -1375,16 +1376,16 @@ export function UsersManagementPanel() {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-text-secondary uppercase tracking-wider mb-1.5">First name *</label>
-              <input className="ui-input" value={form.firstName} onChange={e => setForm({ ...form, firstName: e.target.value })} />
+              <input maxLength={DMS_LIMITS.userFirstName} className="ui-input" value={form.firstName} onChange={e => setForm({ ...form, firstName: e.target.value })} />
             </div>
             <div>
               <label className="block text-xs font-semibold text-text-secondary uppercase tracking-wider mb-1.5">Last name *</label>
-              <input className="ui-input" value={form.lastName} onChange={e => setForm({ ...form, lastName: e.target.value })} />
+              <input maxLength={DMS_LIMITS.userLastName} className="ui-input" value={form.lastName} onChange={e => setForm({ ...form, lastName: e.target.value })} />
             </div>
           </div>
           <div>
             <label className="block text-xs font-semibold text-text-secondary uppercase tracking-wider mb-1.5">Email *</label>
-            <input className="ui-input" type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} />
+            <input maxLength={DMS_LIMITS.userEmail} className="ui-input" type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} />
           </div>
           <label className="flex items-center gap-2 text-sm text-text-secondary">
             <input type="checkbox" checked={form.isActive} onChange={e => setForm({ ...form, isActive: e.target.checked })} /> Active account

@@ -20,8 +20,8 @@ import { getCachedUserDepartments, cacheUserDepartments, loadUserDepartmentIds }
 
 const folderSchema = z.object({
   name: z.string().min(1).max(255),
-  parentId: z.union([z.string().uuid(), z.null()]).optional(),
-  departmentId: z.union([z.string().uuid(), z.null()]).optional()
+  parentId: z.union([z.string().guid(), z.null()]).optional(),
+  departmentId: z.union([z.string().guid(), z.null()]).optional()
 });
 
 // Utility to validate UUID format

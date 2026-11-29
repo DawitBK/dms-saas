@@ -29,6 +29,7 @@ import { useAuthStore } from '../../state/auth.store';
 import { getErrorMessage as parseApiError } from '../../shared/lib/errorMessage';
 import { ownerTicketHeaders } from '../../shared/lib/ownerTicket';
 
+import { DMS_LIMITS } from '../../shared/lib/limits';
 type FolderNode = {
   id: string;
   name: string;
@@ -349,7 +350,7 @@ export function TenantsCrudPanel() {
             {modal === 'create' && (
               <div>
                 <label className="block text-xs font-semibold text-text-secondary uppercase tracking-wider mb-1.5">Tenant ID *</label>
-                <input
+                <input maxLength={DMS_LIMITS.tenantId}
                   className="ui-input"
                   value={form.id}
                   onChange={(e) =>
@@ -364,7 +365,7 @@ export function TenantsCrudPanel() {
             )}
             <div>
               <label className="block text-xs font-semibold text-text-secondary uppercase tracking-wider mb-1.5">Name *</label>
-              <input
+              <input maxLength={DMS_LIMITS.tenantName}
                 className="ui-input"
                 value={form.name}
                 onChange={(e) =>
@@ -1090,7 +1091,7 @@ export function DepartmentsCrudPanel() {
             </div>
             <div>
               <label className="block text-xs font-semibold text-text-secondary uppercase tracking-wider mb-1.5">Name *</label>
-              <input
+              <input maxLength={DMS_LIMITS.tenantName}
                 className="ui-input"
                 value={form.name}
                 onChange={(e) =>
@@ -1131,7 +1132,7 @@ export function DepartmentsCrudPanel() {
             </div>
             <div>
               <label className="block text-xs font-semibold text-text-secondary uppercase tracking-wider mb-1.5">Description</label>
-              <textarea
+              <textarea maxLength={DMS_LIMITS.departmentDescription}
                 className="ui-input resize-none"
                 rows={2}
                 value={form.description}
@@ -2165,7 +2166,7 @@ export function DocumentTypesCrudPanel() {
             </div>
             <div>
               <label className="block text-xs font-semibold text-text-secondary uppercase tracking-wider mb-1.5">Name *</label>
-              <input
+              <input maxLength={DMS_LIMITS.tenantName}
                 className="ui-input"
                 value={form.name}
                 onChange={(e) =>
@@ -2292,7 +2293,7 @@ export function DocumentTypesCrudPanel() {
             {form.requiresSignature && (
               <div>
                 <label className="block text-xs font-semibold text-text-secondary uppercase tracking-wider mb-1.5">Signatory role</label>
-                <input
+                <input maxLength={DMS_LIMITS.signatoryRole}
                   className="ui-input"
                   value={form.signatoryRole}
                   onChange={(e) =>

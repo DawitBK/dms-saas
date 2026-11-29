@@ -11,6 +11,7 @@ import { PermissionGate } from '../../shared/components/PermissionGate';
 import { PERMISSIONS } from '../../shared/lib/permissions';
 import { getErrorMessage as parseApiError } from '../../shared/lib/errorMessage';
 
+import { DMS_LIMITS } from '../../shared/lib/limits';
 // CAMS organizational units — HQ / branches / outlets / sister companies.
 // These are the archive spaces inside the tenant ("distributed creation,
 // centralized visibility"). This panel is the admin surface for them; before
@@ -194,11 +195,11 @@ export function OrgUnitsPanel() {
             <div className="space-y-3">
               <label className="block">
                 <span className="text-[12px] font-medium" style={{ color: 'var(--text-secondary)' }}>Code *</span>
-                <input value={form.code} disabled={modal === 'edit'} onChange={(e) => setForm((f) => ({ ...f, code: e.target.value }))} className="ui-input mt-1 w-full font-mono" placeholder="e.g. GELANA" />
+                <input maxLength={DMS_LIMITS.orgUnitCode} value={form.code} disabled={modal === 'edit'} onChange={(e) => setForm((f) => ({ ...f, code: e.target.value }))} className="ui-input mt-1 w-full font-mono" placeholder="e.g. GELANA" />
               </label>
               <label className="block">
                 <span className="text-[12px] font-medium" style={{ color: 'var(--text-secondary)' }}>Name *</span>
-                <input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} className="ui-input mt-1 w-full" placeholder="e.g. Gelana Branch" />
+                <input maxLength={DMS_LIMITS.orgUnitName} value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} className="ui-input mt-1 w-full" placeholder="e.g. Gelana Branch" />
               </label>
               <label className="block">
                 <span className="text-[12px] font-medium" style={{ color: 'var(--text-secondary)' }}>Letterhead title (optional)</span>

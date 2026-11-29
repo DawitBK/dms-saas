@@ -14,6 +14,7 @@ import toast from 'react-hot-toast';
 import { Layers, Plus, RefreshCw, X } from 'lucide-react';
 import { createBundle } from './api';
 
+import { DMS_LIMITS } from '../../shared/lib/limits';
 interface CreateBundleModalProps {
   documentIds: string[];
   onClose: () => void;
@@ -78,7 +79,7 @@ export function CreateBundleModal({ documentIds, onClose, onDone }: CreateBundle
             <label className="block text-xs font-semibold text-text-secondary uppercase tracking-wider mb-1.5">
               Name <span className="text-rose-500">*</span>
             </label>
-            <input
+            <input maxLength={DMS_LIMITS.bundleName}
               autoFocus
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -90,7 +91,7 @@ export function CreateBundleModal({ documentIds, onClose, onDone }: CreateBundle
             <label className="block text-xs font-semibold text-text-secondary uppercase tracking-wider mb-1.5">
               Description
             </label>
-            <textarea
+            <textarea maxLength={DMS_LIMITS.bundleDescription}
               rows={2}
               value={description}
               onChange={(e) => setDescription(e.target.value)}

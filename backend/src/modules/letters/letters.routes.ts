@@ -70,8 +70,8 @@ export const lettersPublicRoutes = Router();
 const listQuerySchema = z.object({
   direction: z.enum(['OUTGOING', 'INCOMING']).optional(),
   status: z.string().max(20).optional(),
-  orgUnitId: z.string().uuid().optional(),
-  departmentId: z.string().uuid().optional(),
+  orgUnitId: z.string().guid().optional(),
+  departmentId: z.string().guid().optional(),
   year: z.coerce.number().int().optional(),
   letterType: z.string().max(10).optional(),
   q: z.string().max(200).optional(),

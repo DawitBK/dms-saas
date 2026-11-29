@@ -52,8 +52,8 @@ export const aiPolicySchema = z.object({
   autoProcessOnUpload: z.boolean(),
   /** The most confidential class whose text may be sent. Anything above never is. */
   maxConfidentiality: z.enum(CONFIDENTIALITY_ORDER),
-  blockedDocumentTypeIds: z.array(z.string().uuid()).max(200),
-  blockedDepartmentIds: z.array(z.string().uuid()).max(200),
+  blockedDocumentTypeIds: z.array(z.string().guid()).max(200),
+  blockedDepartmentIds: z.array(z.string().guid()).max(200),
   /** Requests one user may make in any rolling 24 hours. null = no limit. */
   userLimitPer24h: z.number().int().min(1).max(100_000).nullable(),
   /** Requests the whole tenant may make in any rolling 24 hours. null = no limit. */
@@ -77,8 +77,8 @@ export const aiPolicyPatchSchema = z.object({
   features: featureSwitches.partial().optional(),
   autoProcessOnUpload: z.boolean().optional(),
   maxConfidentiality: z.enum(CONFIDENTIALITY_ORDER).optional(),
-  blockedDocumentTypeIds: z.array(z.string().uuid()).max(200).optional(),
-  blockedDepartmentIds: z.array(z.string().uuid()).max(200).optional(),
+  blockedDocumentTypeIds: z.array(z.string().guid()).max(200).optional(),
+  blockedDepartmentIds: z.array(z.string().guid()).max(200).optional(),
   userLimitPer24h: z.number().int().min(1).max(100_000).nullable().optional(),
   tenantLimitPer24h: z.number().int().min(1).max(1_000_000).nullable().optional(),
 }).strict();

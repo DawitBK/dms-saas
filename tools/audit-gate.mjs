@@ -41,6 +41,23 @@ const ACCEPTED = {
     reason: 'flagged only through node-forge (same advisory)',
     removeWhen: 'node-forge is fixed',
   },
+  // 2026-10-31: decode-uri-component GHSA-vcc3-ghjq-m6fr and GHSA-qr28-fpjm-wq7f (denial of service on malformed percent-encoded input), reached
+  // as minio -> query-string -> decode-uri-component. minio 8.0.7 is the latest release and still depends on query-string 7, so there is no version
+  // to move to (npm's suggested "fix", minio@7.1.3, is a downgrade). The MinIO client is only used when STORAGE_DRIVER=minio; the live server runs the
+  // local-disk driver, and where it is used the strings it parses are the ones DMS builds for its own MinIO server, not user input.
+  'decode-uri-component': {
+    reason: 'two DoS advisories on malformed percent-encoded input; no patched path (minio 8.0.7, the latest, still pulls query-string 7); the MinIO driver is not used on the live server',
+    removeWhen: 'minio drops query-string 7 or query-string moves to a patched decode-uri-component (check each month); re-review by 2026-12-31',
+  },
+  'query-string': {
+    reason: 'flagged only through decode-uri-component (same advisories)',
+    removeWhen: 'decode-uri-component is fixed',
+  },
+  minio: {
+    reason: 'flagged only through query-string and decode-uri-component (same advisories); latest release 8.0.7',
+    removeWhen: 'decode-uri-component is fixed',
+  },
+  // zod GHSA-mrhx-c7xc-m3w5 was accepted here on 2026-10-31 until DMS moved to zod 4; it moved on 2026-11-29 (zod 4.6.7), so the entry is gone.
 };
 
 let report;

@@ -46,7 +46,7 @@ const tenantSchema = z.object({
 // from tenantSchema (which updateTenant also uses via .partial()) since it
 // names a USER, not a tenant field.
 const createTenantSchema = tenantSchema.extend({
-  initialAdminUserId: z.string().uuid().optional(),
+  initialAdminUserId: z.string().guid().optional(),
 });
 
 // SECURITY FIX (kept): previously returned every tenant on the platform to

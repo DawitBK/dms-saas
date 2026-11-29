@@ -117,7 +117,7 @@
     "swagger-ui-express": "^5.0.1",
     "tesseract.js": "^5.1.1",
     "umzug": "^3.8.3",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/clamscan": "^2.4.1",

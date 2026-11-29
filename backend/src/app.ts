@@ -111,18 +111,21 @@ export function createApp() {
   // stuffing, not to ration real, legitimate traffic — sized now for
   // thousands of real concurrent users while still capping a genuinely
   // automated flood at each layer.
+  // Every limiter answers in the API's own error envelope. Without `message` express-rate-limit sends the bare text "Too many requests, please try
+  // again later.", which the frontend's error reader (it expects { error: { code, message } }) cannot show, so a rate-limited person saw no reason at all.
+  const tooMany = (what: string) => ({ error: { code: 'ERR-RATE-LIMIT', message: `Too many ${what}, please slow down and try again in a moment` } });
   const authLimit = config.NODE_ENV === 'production' ? 300 : 1000;
   const uploadLimit = config.NODE_ENV === 'production' ? 300 : 500;
-  use('/api/v1/auth', rateLimit({ windowMs: 60_000, limit: authLimit, standardHeaders: true, legacyHeaders: false, store: createRedisRateLimitStore('auth') }));
+  use('/api/v1/auth', rateLimit({ windowMs: 60_000, limit: authLimit, standardHeaders: true, legacyHeaders: false, message: tooMany('sign-in requests'), store: createRedisRateLimitStore('auth') }));
   // TEN-2: both limiters below run BEFORE authenticate() (this app mounts
   // auth per-router, not globally), but a real bearer token is already
   // present on every authenticated call by this point — tenantAwareKeyGenerator
   // keys by tenant_id (unverified, bucketing-only — see its own doc comment)
   // so tenants sharing a corporate NAT egress no longer share one bucket.
   // Upload endpoints: separate limit so one uploader can't starve others
-  use('/api/v1/documents/upload', rateLimit({ windowMs: 60_000, limit: uploadLimit, standardHeaders: true, legacyHeaders: false, store: createRedisRateLimitStore('upload'), keyGenerator: tenantAwareKeyGenerator }));
+  use('/api/v1/documents/upload', rateLimit({ windowMs: 60_000, limit: uploadLimit, standardHeaders: true, legacyHeaders: false, message: tooMany('uploads'), store: createRedisRateLimitStore('upload'), keyGenerator: tenantAwareKeyGenerator }));
   // General protection (generous — per-user limiting is applied on protected routes after auth)
-  use('/api', rateLimit({ windowMs: 60_000, limit: config.NODE_ENV === 'production' ? 20_000 : 5000, standardHeaders: true, legacyHeaders: false, store: createRedisRateLimitStore('global'), keyGenerator: tenantAwareKeyGenerator }));
+  use('/api', rateLimit({ windowMs: 60_000, limit: config.NODE_ENV === 'production' ? 20_000 : 5000, standardHeaders: true, legacyHeaders: false, message: tooMany('requests'), store: createRedisRateLimitStore('global'), keyGenerator: tenantAwareKeyGenerator }));
 
   // Tus resumable upload â€” mounted BEFORE express.json() so tus can handle
   // the raw PATCH request body (binary file chunks) without JSON parsing interference.

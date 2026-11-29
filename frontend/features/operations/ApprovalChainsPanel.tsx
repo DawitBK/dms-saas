@@ -22,6 +22,7 @@ import { hasOrgLevelAuthority, initialScope, scopeBadgeText, scopePayload, scope
 import { usePermissions } from '../../shared/hooks/usePermissions';
 import { useDepartments, useOrgUnits } from '../../shared/hooks/useLookups';
 
+import { DMS_LIMITS } from '../../shared/lib/limits';
 // 15/page, matching the project-wide pagination convention (see
 // documents.routes.ts skip/take + shared/components/ui/PaginationControls.tsx).
 const AUDIT_REGISTER_PAGE_SIZE = 15;
@@ -397,7 +398,7 @@ export function ApprovalChainsPanel() {
               </div>
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider mb-1.5">Template name</label>
-                <input className="ui-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Contract approval chain" />
+                <input maxLength={DMS_LIMITS.approvalChainName} className="ui-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Contract approval chain" />
               </div>
             </div>
             <div className="mb-4">

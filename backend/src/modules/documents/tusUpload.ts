@@ -85,7 +85,7 @@ const tusMetadataSchema = z.object({
   // unique per (tenant, org unit), so resolving by code alone could silently
   // resolve to the WRONG same-coded department in a different org unit.
   // departmentCode is kept only for a tus client not yet updated to send an id.
-  departmentId: z.string().uuid().optional(),
+  departmentId: z.string().guid().optional(),
   departmentCode: z.string().min(2).max(10).optional(),
   documentTypeCode: z.string().min(2).max(10),
   organisationUnit: z.string().min(1).max(100),

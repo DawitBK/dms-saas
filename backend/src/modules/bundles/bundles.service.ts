@@ -128,7 +128,7 @@ async function assertBundleVisible(bundle: DocumentBundle, user: AuthenticatedUs
 const createBundleSchema = z.object({
   name: z.string().trim().min(1, 'Bundle name is required').max(255),
   description: z.string().trim().max(2000).optional(),
-  documentIds: z.array(z.string().uuid()).max(1000).optional().default([]),
+  documentIds: z.array(z.string().guid()).max(1000).optional().default([]),
 });
 
 async function readableDocuments(documentIds: string[], user: AuthenticatedUser) {
@@ -266,8 +266,8 @@ async function normalizePositions(bundleId: string, tx: Transaction) {
 }
 
 const addBundleItemSchema = z.object({
-  documentId: z.string().uuid('documentId is required'),
-  anchor: z.string().uuid().optional(),
+  documentId: z.string().guid('documentId is required'),
+  anchor: z.string().guid().optional(),
   placement: z.enum(['BEFORE', 'AFTER']).optional(),
 });
 
@@ -312,7 +312,7 @@ export async function addBundleItem(
   return getBundleDetail(bundleId, user);
 }
 
-const addBundleItemsSchema = z.object({ documentIds: z.array(z.string().uuid()).min(1).max(1000) });
+const addBundleItemsSchema = z.object({ documentIds: z.array(z.string().guid()).min(1).max(1000) });
 
 /** Adds a selected/uploaded batch in one transaction. A failed authorization,
  * missing document, or duplicate aborts the whole operation; partial bundles
@@ -343,7 +343,7 @@ export async function removeBundleItem(bundleId: string, itemId: string, user: A
   return getBundleDetail(bundleId, user);
 }
 
-const reorderItemIdsSchema = z.array(z.string().uuid()).max(1000);
+const reorderItemIdsSchema = z.array(z.string().guid()).max(1000);
 
 export async function reorderBundleItems(bundleId: string, itemIdsInput: string[], user: AuthenticatedUser) {
   const itemIds = reorderItemIdsSchema.parse(itemIdsInput);

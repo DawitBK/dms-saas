@@ -55,7 +55,7 @@ import {
 import type { ApprovalItemType } from "../../infrastructure/database/index.js";
 
 const delegateSchema = z.object({
-  toUserId: z.string().uuid(),
+  toUserId: z.string().guid(),
   reason: z.string().trim().max(500).optional(), // workflow_delegations.reason is VARCHAR(500)
 });
 

@@ -69,6 +69,7 @@ import { LetterBodyEditor } from '../../../../shared/components/letterBody/Lette
 import { LetterBodyView } from '../../../../shared/components/letterBody/LetterBodyView';
 import { letterErrorMessage } from '@/features/letters/errors';
 
+import { DMS_LIMITS } from '../../../../shared/lib/limits';
 function safeDate(value: unknown, fmt = 'dd MMM yyyy HH:mm'): string {
   if (!value) return '--';
   const d = new Date(value as string);
@@ -1070,7 +1071,7 @@ export default function LetterDetailPage() {
 
       <Modal isOpen={Boolean(decisionModal)} onClose={() => setDecisionModal(null)} title={decisionModal?.decision === 'APPROVE' ? 'Approve letter' : 'Return for correction'}>
         <div className="space-y-3">
-          <textarea value={comment} onChange={(e) => setComment(e.target.value)} placeholder={decisionModal?.decision === 'RETURN' ? 'Reason for returning (required)' : 'Comment'} className="ui-input w-full min-h-[90px]" />
+          <textarea maxLength={DMS_LIMITS.letterComment} value={comment} onChange={(e) => setComment(e.target.value)} placeholder={decisionModal?.decision === 'RETURN' ? 'Reason for returning (required)' : 'Comment'} className="ui-input w-full min-h-[90px]" />
           <div className="flex justify-end gap-2"><button onClick={() => setDecisionModal(null)} className="ui-btn ui-btn-secondary">Cancel</button><button onClick={() => decisionModal && decideMut.mutate({ stepId: decisionModal.step.id, decision: decisionModal.decision, c: comment || undefined })} disabled={decideMut.isPending || (decisionModal?.decision === 'RETURN' && !comment.trim())} className={decisionModal?.decision === 'APPROVE' ? 'ui-btn ui-btn-primary' : 'ui-btn ui-btn-danger'}>{decideMut.isPending ? 'Working...' : decisionModal?.decision === 'APPROVE' ? 'Approve' : 'Return'}</button></div>
         </div>
       </Modal>
@@ -1118,7 +1119,7 @@ export default function LetterDetailPage() {
             </select>
           </label>
           )}
-          <textarea
+          <textarea maxLength={DMS_LIMITS.letterReason}
             value={reassignForm.reason}
             onChange={(e) => setReassignForm((f) => ({ ...f, reason: e.target.value }))}
             placeholder="Reason (recorded in the audit log)"
@@ -1143,7 +1144,7 @@ export default function LetterDetailPage() {
             The letter goes back to you as <strong>Returned</strong>. Steps nobody has decided yet are cancelled; steps that were
             already decided stay in the history. Edit it, then submit it for approval again with a new chain.
           </p>
-          <textarea
+          <textarea maxLength={DMS_LIMITS.letterReason}
             className="ui-input w-full"
             rows={3}
             placeholder={recallNeedsReason ? 'Reason (required, at least 10 characters) — the reviewers who already acted are told' : 'Reason (optional)'}
@@ -1176,7 +1177,7 @@ export default function LetterDetailPage() {
             (e.g. every remaining approver is unreachable). Every pending/waiting step is cancelled along with it.
             A reason of at least 10 characters is required and is recorded in the audit log.
           </p>
-          <textarea
+          <textarea maxLength={DMS_LIMITS.letterReason}
             value={adminCancelReason}
             onChange={(e) => setAdminCancelReason(e.target.value)}
             placeholder="Reason (min 10 characters)"
@@ -1374,10 +1375,10 @@ export default function LetterDetailPage() {
       <Modal isOpen={dispatchOpen} onClose={() => setDispatchOpen(false)} title="Record dispatch">
         <div className="space-y-3">
           <select value={dispatchForm.channel} onChange={(e) => setDispatchForm((f) => ({ ...f, channel: e.target.value }))} className="ui-input w-full">{DISPATCH_CHANNELS.map((c) => <option key={c} value={c}>{c.replace(/_/g, ' ')}</option>)}</select>
-          <input value={dispatchForm.recipientName} onChange={(e) => setDispatchForm((f) => ({ ...f, recipientName: e.target.value }))} placeholder="Recipient name" className="ui-input w-full" />
+          <input maxLength={DMS_LIMITS.recipientName} value={dispatchForm.recipientName} onChange={(e) => setDispatchForm((f) => ({ ...f, recipientName: e.target.value }))} placeholder="Recipient name" className="ui-input w-full" />
           {dispatchForm.channel === 'EMAIL' ? (
             <div>
-              <input type="email" value={dispatchForm.recipientAddress} onChange={(e) => setDispatchForm((f) => ({ ...f, recipientAddress: e.target.value }))} placeholder="Recipient email address" className="ui-input w-full" />
+              <input maxLength={DMS_LIMITS.recipientAddress} type="email" value={dispatchForm.recipientAddress} onChange={(e) => setDispatchForm((f) => ({ ...f, recipientAddress: e.target.value }))} placeholder="Recipient email address" className="ui-input w-full" />
               <p className="mt-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
                 {dispatchForm.recipientAddress
                   ? 'The letter (and QR cover sheet, if any) will be emailed here automatically once you record the dispatch.'
@@ -1386,14 +1387,14 @@ export default function LetterDetailPage() {
             </div>
           ) : (
             <div>
-              <input value={dispatchForm.recipientAddress} onChange={(e) => setDispatchForm((f) => ({ ...f, recipientAddress: e.target.value }))} placeholder="Mailing address (optional)" className="ui-input w-full" />
+              <input maxLength={DMS_LIMITS.recipientAddress} value={dispatchForm.recipientAddress} onChange={(e) => setDispatchForm((f) => ({ ...f, recipientAddress: e.target.value }))} placeholder="Mailing address (optional)" className="ui-input w-full" />
               <p className="mt-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
                 Physical delivery — use the Print / Print cover sheet buttons above to print the letter with its QR before mailing.
               </p>
             </div>
           )}
-          <input value={dispatchForm.trackingReference} onChange={(e) => setDispatchForm((f) => ({ ...f, trackingReference: e.target.value }))} placeholder="Tracking reference" className="ui-input w-full" />
-          <textarea value={dispatchForm.notes} onChange={(e) => setDispatchForm((f) => ({ ...f, notes: e.target.value }))} placeholder="Notes" className="ui-input w-full min-h-[70px]" />
+          <input maxLength={DMS_LIMITS.trackingReference} value={dispatchForm.trackingReference} onChange={(e) => setDispatchForm((f) => ({ ...f, trackingReference: e.target.value }))} placeholder="Tracking reference" className="ui-input w-full" />
+          <textarea maxLength={DMS_LIMITS.letterNotes} value={dispatchForm.notes} onChange={(e) => setDispatchForm((f) => ({ ...f, notes: e.target.value }))} placeholder="Notes" className="ui-input w-full min-h-[70px]" />
           <div className="flex justify-end gap-2"><button onClick={() => setDispatchOpen(false)} className="ui-btn ui-btn-secondary">Cancel</button><button onClick={() => dispatchMut.mutate()} disabled={dispatchMut.isPending} className="ui-btn ui-btn-primary">Record dispatch</button></div>
         </div>
       </Modal>

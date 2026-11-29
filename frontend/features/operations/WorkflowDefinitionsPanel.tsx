@@ -33,6 +33,7 @@ import { useDocumentTypes } from '../../shared/hooks/useLookups';
 import { useAssignableRoles } from '../../shared/lib/assignmentAdvisory';
 import { getErrorMessage as parseApiError } from '../../shared/lib/errorMessage';
 
+import { DMS_LIMITS } from '../../shared/lib/limits';
 type WorkflowStage = {
   stageNumber: number;
   name: string;
@@ -353,7 +354,7 @@ export function WorkflowDefinitionsPanel() {
                   <label className="block text-xs font-semibold text-text-secondary uppercase tracking-wider mb-1.5">
                     Name *
                   </label>
-                  <input
+                  <input maxLength={DMS_LIMITS.workflowName}
                     className="ui-input"
                     value={form.name}
                     onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
@@ -364,7 +365,7 @@ export function WorkflowDefinitionsPanel() {
                   <label className="block text-xs font-semibold text-text-secondary uppercase tracking-wider mb-1.5">
                     Version *
                   </label>
-                  <input
+                  <input maxLength={DMS_LIMITS.workflowVersion}
                     className="ui-input"
                     value={form.version}
                     onChange={(e) => setForm((f) => ({ ...f, version: e.target.value }))}

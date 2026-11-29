@@ -19,6 +19,16 @@ type CurrentUser = {
   tenantId: string;
 };
 
+/** The column widths of legal_holds, which the frontend's DMS_LIMITS must equal (tests/frontend-limits-parity.test.ts). */
+export const LEGAL_HOLD_LIMITS = {
+  description: 2000,
+  legalBasis: 1000,
+  custodianName: 255,
+  expectedDuration: 255,
+  releaseClosureRef: 100,
+  releaseReason: 1000,
+} as const;
+
 export async function createLegalHold(
   user: CurrentUser,
   input: {
@@ -36,6 +46,14 @@ export async function createLegalHold(
   if (!input.legalBasis || input.legalBasis.length < 20) {
     throw new AppError(400, "ERR-LEGAL-HOLD-VALIDATION", "Legal basis must be at least 20 characters long");
   }
+  // Upper bounds are the columns' widths. Without them an over-long value reached the database and came back as a vague "value too long" naming no field.
+  const tooLong = (label: string, max: number, value: string | undefined): void => {
+    if (value && value.length > max) throw new AppError(400, "ERR-LEGAL-HOLD-VALIDATION", `${label} can be at most ${max} characters`);
+  };
+  tooLong("Description", LEGAL_HOLD_LIMITS.description, input.description);
+  tooLong("Legal basis", LEGAL_HOLD_LIMITS.legalBasis, input.legalBasis);
+  tooLong("Custodian name", LEGAL_HOLD_LIMITS.custodianName, input.custodianName);
+  tooLong("Expected duration", LEGAL_HOLD_LIMITS.expectedDuration, input.expectedDuration);
   const caseRefRegex = /^[a-zA-Z0-9\-_/]{3,50}$/;
   if (!input.caseReference || !caseRefRegex.test(input.caseReference)) {
     throw new AppError(
@@ -198,6 +216,12 @@ export async function releaseLegalHold(
   reason: string,
   tenantId: string,
 ) {
+  if (closureRef.length > LEGAL_HOLD_LIMITS.releaseClosureRef) {
+    throw new AppError(400, "ERR-LEGAL-HOLD-VALIDATION", `Closure reference can be at most ${LEGAL_HOLD_LIMITS.releaseClosureRef} characters`);
+  }
+  if (reason.length > LEGAL_HOLD_LIMITS.releaseReason) {
+    throw new AppError(400, "ERR-LEGAL-HOLD-VALIDATION", `Reason can be at most ${LEGAL_HOLD_LIMITS.releaseReason} characters`);
+  }
   const hold = await LegalHold.findOne({ where: { id: holdId, tenantId } });
   if (!hold) throw new AppError(404, "ERR-HOLD-NOT-FOUND", "Legal hold not found");
   if (hold.status !== "ACTIVE") throw new AppError(409, "ERR-HOLD-INACTIVE", "Hold is not active");
@@ -226,7 +250,7 @@ export async function releaseLegalHold(
         await Document.update({ isOnLegalHold: false }, { where: { id: rel.documentId }, transaction });
         await recomputeDisposalDate(rel.documentId, transaction);
 
-        // audit 2026-08-11 data-flow sweep #4: applyHoldToDocuments
+        // AUDIT-FINDINGS-2026-08-11 data-flow sweep #4: applyHoldToDocuments
         // fans out both a WEBSOCKET (webhook-eligible) event and an owner
         // email; release had neither — an integration that blocked/flagged
         // the document on DOCUMENT.HOLD_APPLIED had no signal to unblock it,

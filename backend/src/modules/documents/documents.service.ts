@@ -88,7 +88,7 @@ const createDocumentSchema = z.object({
   // OTHER org unit's "IT" department and blocked. departmentCode is kept only
   // for backward compatibility with any caller that hasn't been updated to
   // send departmentId yet (see the departmentId-preferred resolution below).
-  departmentId: z.string().uuid().optional(),
+  departmentId: z.string().guid().optional(),
   departmentCode: z.string().min(2).max(10).optional(),
   documentTypeCode: z.string().min(2).max(10),
   organisationUnit: z.string().min(1).max(100),
@@ -1023,7 +1023,7 @@ async function voidInFlightCeremoniesOnReapproval(
         { accessToken: null, accessTokenHash: null, accessTokenExpires: null },
         { where: { signatureRequestId: { [Op.in]: ids }, status: { [Op.in]: ['pending', 'viewed'] } }, transaction: tx },
       );
-      // audit 2026-08-11 lifecycle sweep #7: same silent-void gap as
+      // AUDIT-FINDINGS-2026-08-11 lifecycle sweep #7: same silent-void gap as
       // trashService.moveToTrash — a signer with the page open otherwise saw
       // no update when a new version superseded their in-flight ceremony.
       const voidedDoc = await Document.findByPk(documentId, { attributes: ['departmentId', 'tenantId'], transaction: tx });

@@ -19,6 +19,7 @@ import { useMyDepartments } from '../../../../shared/hooks/useMyDepartments';
 import { LetterBodyEditor, type CaretPosition } from '../../../../shared/components/letterBody/LetterBodyEditor';
 import { letterErrorMessage } from '@/features/letters/errors';
 
+import { DMS_LIMITS } from '../../../../shared/lib/limits';
 // Debounced so every keystroke in the subject/body/recipient fields doesn't
 // hit the backend — see the live-preview effect below.
 const PREVIEW_DEBOUNCE_MS = 600;
@@ -377,19 +378,19 @@ export default function NewLetterPage() {
               </label>
               <label className="block">
                 <span className="text-[12px] font-medium" style={{ color: 'var(--text-secondary)' }}>Recipient (person)</span>
-                <input value={form.correspondent} onChange={set('correspondent')} className="ui-input mt-1 w-full" placeholder="e.g. Ato Bekele Alemu" />
+                <input maxLength={DMS_LIMITS.correspondent} value={form.correspondent} onChange={set('correspondent')} className="ui-input mt-1 w-full" placeholder="e.g. Ato Bekele Alemu" />
               </label>
               <label className="block">
                 <span className="text-[12px] font-medium" style={{ color: 'var(--text-secondary)' }}>Recipient organization</span>
-                <input value={form.correspondentOrganization} onChange={set('correspondentOrganization')} className="ui-input mt-1 w-full" placeholder="e.g. Ministry of Trade" />
+                <input maxLength={DMS_LIMITS.correspondentOrganization} value={form.correspondentOrganization} onChange={set('correspondentOrganization')} className="ui-input mt-1 w-full" placeholder="e.g. Ministry of Trade" />
               </label>
               <label className="block">
                 <span className="text-[12px] font-medium" style={{ color: 'var(--text-secondary)' }}>Recipient location</span>
-                <input value={form.correspondentLocation} onChange={set('correspondentLocation')} className="ui-input mt-1 w-full" placeholder="e.g. Example City, Exampleland" />
+                <input maxLength={DMS_LIMITS.correspondentLocation} value={form.correspondentLocation} onChange={set('correspondentLocation')} className="ui-input mt-1 w-full" placeholder="e.g. Example City, Exampleland" />
               </label>
               <label className="block">
                 <span className="text-[12px] font-medium" style={{ color: 'var(--text-secondary)' }}>Recipient email</span>
-                <input type="email" value={form.correspondentEmail} onChange={set('correspondentEmail')} className="ui-input mt-1 w-full" placeholder="e.g. recipient@ministry.gov.et" />
+                <input maxLength={DMS_LIMITS.correspondentEmail} type="email" value={form.correspondentEmail} onChange={set('correspondentEmail')} className="ui-input mt-1 w-full" placeholder="e.g. recipient@ministry.gov.et" />
                 <p className="mt-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
                   Optional — lets you email the finished letter directly on dispatch. Leave blank to only dispatch on paper.
                 </p>

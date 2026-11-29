@@ -20,7 +20,7 @@ import { validateTransition } from "../documents/DocumentStateMachine.js";
 
 const workflowDefinitionSchema = z.object({
   name: z.string().min(1).max(255),
-  documentTypeId: z.string().uuid().optional().nullable(),
+  documentTypeId: z.string().guid().optional().nullable(),
   version: z.string().min(1).max(20),
   definition: z.string().min(1),
   isDefault: z.boolean().optional(),

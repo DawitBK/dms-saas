@@ -78,7 +78,7 @@ import { assertNotHiddenUser, maskHiddenUsersDeep, withoutHiddenIds } from '../.
 // A department head administers their own department and every sub-department
 // below it; tenant-wide authority (acl:bypass_admin / orgunit:manage) the whole tenant.
 import { assertCanManageDepartment } from '../../shared/orgScope.js';
-// R-08 (audit 2026-09-03): the step-assignment/decision rules
+// R-08 (Documentations/audits/AUDIT-FINDINGS-2026-09-03.md): the step-assignment/decision rules
 // used to be implemented here AND again in approvals.service.ts, where the
 // copy was labelled "Mirror of letters' assertStepIsActionable" — and the
 // two had drifted. One implementation now, parameterised by domain profile.
@@ -278,8 +278,8 @@ const bodyHtmlField = z
   });
 
 const createLetterSchema = z.object({
-  orgUnitId: z.string().uuid(),
-  departmentId: z.string().uuid(),
+  orgUnitId: z.string().guid(),
+  departmentId: z.string().guid(),
   subject: z.string().min(1).max(500),
   bodyHtml: bodyHtmlField,
   letterType: z.enum(LETTER_TYPES).default('OUT'),
@@ -303,7 +303,7 @@ const submitSchema = z.object({
     .array(
       z.object({
         stepType: z.enum(['REVIEW', 'APPROVE']),
-        assignedUserId: z.string().uuid().optional(),
+        assignedUserId: z.string().guid().optional(),
         assignedRole: z.string().max(64).optional(),
         // Deadline for this step in hours from the moment it becomes the current step (absent = tenant default).
         slaHours: z.number().int().min(1).max(24 * 90).optional(),
@@ -329,7 +329,7 @@ const submitSchema = z.object({
 const initiateSigningSchema = z.object({
   signatory: z
     .object({
-      assignedUserId: z.string().uuid().optional(),
+      assignedUserId: z.string().guid().optional(),
       assignedRole: z.string().max(64).optional(),
     })
     .refine((s) => Boolean(s.assignedUserId) !== Boolean(s.assignedRole), {
@@ -354,7 +354,7 @@ const decisionSchema = z
  *  shape submitSchema's steps already enforce. */
 const reassignStepSchema = z
   .object({
-    assignedUserId: z.string().uuid().optional(),
+    assignedUserId: z.string().guid().optional(),
     assignedRole: z.string().max(64).optional(),
     reason: z.string().max(2000).optional(),
   })
@@ -663,7 +663,7 @@ async function findLetterDetail(where: Record<string, unknown>, viewerUserId: st
  *  document id, is this actually a filed letter (its final PDF, an
  *  attachment, or its cover sheet) — and if so, its full approval chain.
  *  Letters keep their own approval-chain implementation entirely separate
- *  from the unified approval engine, so a letter-backed
+ *  from the unified approval engine (DMS/CLAUDE.md), so a letter-backed
  *  CORR document's generic Workflow tab has nothing to show even though the
  *  letter itself went through a complete, real review/approve chain — this
  *  is what lets that tab render the real thing instead of a false "not
@@ -829,8 +829,8 @@ export async function createLetter(input: unknown, user: CurrentUser) {
 // half-filled draft, same relaxation forms.service.ts's previewFormTemplatePdf
 // makes for its own builder.
 const previewLetterSchema = z.object({
-  orgUnitId: z.string().uuid(),
-  departmentId: z.string().uuid(),
+  orgUnitId: z.string().guid(),
+  departmentId: z.string().guid(),
   subject: z.string().max(500).optional(),
   bodyHtml: bodyHtmlField,
   correspondent: z.string().max(500).optional(),
@@ -3118,8 +3118,8 @@ export async function reassignStep(letterId: string, stepId: string, input: unkn
 // ── Incoming letters (6.2) ───────────────────────────────────────────────────
 
 const registerIncomingSchema = z.object({
-  orgUnitId: z.string().uuid(),
-  departmentId: z.string().uuid(),
+  orgUnitId: z.string().guid(),
+  departmentId: z.string().guid(),
   subject: z.string().min(1).max(500),
   correspondent: z.string().min(1).max(500), // sender
   correspondentOrganization: z.string().max(500).optional(),
@@ -3130,8 +3130,8 @@ const registerIncomingSchema = z.object({
   priority: z.enum(['NORMAL', 'HIGH', 'URGENT']).default('NORMAL'),
   confidentiality: z.enum(['PUBLIC', 'INTERNAL', 'CONFIDENTIAL', 'RESTRICTED']).default('INTERNAL'),
   language: z.string().max(10).default('en'),
-  assignedToUserId: z.string().uuid().optional(),
-  relatedLetterId: z.string().uuid().optional(), // thread this against an outgoing letter
+  assignedToUserId: z.string().guid().optional(),
+  relatedLetterId: z.string().guid().optional(), // thread this against an outgoing letter
 });
 
 /** Register an incoming letter (6.2). Allocates a registration reference
@@ -3473,7 +3473,7 @@ export async function registerIncomingLetter(
 }
 
 const assignSchema = z.object({
-  assignedToUserId: z.string().uuid().nullable(),
+  assignedToUserId: z.string().guid().nullable(),
   dueDate: z.coerce.date().nullable().optional(),
 });
 
@@ -3514,7 +3514,7 @@ export async function assignLetter(id: string, input: unknown, user: CurrentUser
 // ── Cross-reference index (6.3) ──────────────────────────────────────────────
 
 const linkSchema = z.object({
-  relatedLetterId: z.string().uuid(),
+  relatedLetterId: z.string().guid(),
   linkType: z.enum(['REPLY_TO', 'RELATED', 'FOLLOW_UP']).default('RELATED'),
 });
 

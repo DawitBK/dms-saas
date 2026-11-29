@@ -892,7 +892,7 @@ const formApprovalStepsSchema = z
     z
       .object({
         stepType: z.enum(['REVIEW', 'APPROVE']),
-        assignedUserId: z.string().uuid().optional(),
+        assignedUserId: z.string().guid().optional(),
         assignedRole: z.string().max(64).optional(),
         slaHours: z.coerce.number().int().min(1).optional(),
       })
@@ -1467,7 +1467,7 @@ export async function listFormInstances(
 ): Promise<{ data: FormInstance[]; total: number }> {
   // The ids go straight into uuid columns: a non-uuid used to surface as a
   // Postgres "invalid input syntax" 500 rather than a validation error.
-  const uuid = z.string().uuid();
+  const uuid = z.string().guid();
   if ((filters.createdBy && !uuid.safeParse(filters.createdBy).success) || (filters.templateId && !uuid.safeParse(filters.templateId).success)) {
     throw new AppError(422, 'ERR-FORM-VALIDATION', 'createdBy and templateId must be ids');
   }

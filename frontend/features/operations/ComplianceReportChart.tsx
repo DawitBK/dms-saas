@@ -40,7 +40,7 @@ export default function ComplianceReportChart({
 }) {
   return (
     <ResponsiveContainer width="100%" height={240}>
-      <BarChart data={rows} margin={{ top: 4, right: 8, left: -12, bottom: manyCategories ? 28 : 4 }}>
+      <BarChart data={rows} margin={{ top: 4, right: 8, left: 0, bottom: manyCategories ? 28 : 4 }}>
         <CartesianGrid stroke={chartGridColor} strokeDasharray="3 3" vertical={false} />
         <XAxis
           dataKey={chart.categoryKey}
@@ -53,7 +53,7 @@ export default function ComplianceReportChart({
           height={manyCategories ? 46 : 28}
           tickFormatter={(v: string) => (v && v.length > 16 ? `${v.slice(0, 15)}…` : v)}
         />
-        <YAxis tick={chartAxisTick} axisLine={false} tickLine={false} allowDecimals={false} width={32} />
+        <YAxis tick={chartAxisTick} axisLine={false} tickLine={false} allowDecimals={false} width={44} />
         <Tooltip
           contentStyle={chartTooltipStyle}
           labelStyle={chartTooltipLabelStyle}

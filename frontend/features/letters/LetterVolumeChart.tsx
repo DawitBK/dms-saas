@@ -28,7 +28,7 @@ import type { LetterVolumeRow } from './types';
 export default function LetterVolumeChart({ rows }: { rows: LetterVolumeRow[] }) {
   return (
     <ResponsiveContainer width="100%" height={170}>
-      <LineChart data={rows} margin={{ top: 4, right: 8, left: -20, bottom: 0 }}>
+      <LineChart data={rows} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
         <CartesianGrid stroke={chartGridColor} strokeDasharray="3 3" vertical={false} />
         <XAxis
           dataKey="month"
@@ -41,7 +41,7 @@ export default function LetterVolumeChart({ rows }: { rows: LetterVolumeRow[] })
           axisLine={false}
           tickLine={false}
           allowDecimals={false}
-          width={28}
+          width={44}
         />
         <Tooltip contentStyle={chartTooltipStyle} labelStyle={chartTooltipLabelStyle} />
         <Legend wrapperStyle={chartLegendTextStyle} iconType="circle" iconSize={8} />

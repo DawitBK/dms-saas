@@ -3,7 +3,7 @@
  *
  * The docker-compose.prod.yml `db-backup` sidecar only protects `dmsprod`
  * when DMS is actually deployed via Docker Compose. The live production
- * server runs DMS as a bare `node`
+ * server (per SERVER-INFRASTRUCTURE-AUDIT.md) runs DMS as a bare `node`
  * process with no Docker at all — so that sidecar is not backing up
  * anything there today. This script is the Windows-native equivalent,
  * mirroring GMS's proven `backend/scripts/db-backup.js`.
@@ -103,7 +103,7 @@ if (!dbName || !dbUser) {
 }
 
 // Mirrors GMS's script: backups live at the repo root, not backend/backups —
-// an equivalent path claim for GMS was once wrong for the same
+// PRODUCTION_GUIDE.md's equivalent path claim for GMS was wrong for the same
 // reason, so this is written to match the actual resolved path up front.
 const backupDir = path.resolve(__dirname, "..", "..", "backups");
 if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true });
@@ -133,7 +133,10 @@ try {
   const now = Date.now();
   for (const file of fs.readdirSync(backupDir)) {
     const fPath = path.join(backupDir, file);
-    if (now - fs.statSync(fPath).mtimeMs > RETENTION_MS) {
+    const st = fs.statSync(fPath);
+    // Only dump files are pruned. backups\ also holds folders (e.g. storage\, the document snapshot):
+    // unlinking one throws EPERM and made every run exit 1 after the dump was already saved.
+    if (st.isFile() && now - st.mtimeMs > RETENTION_MS) {
       fs.unlinkSync(fPath);
       console.log(`[PRUNE] ${file}`);
     }

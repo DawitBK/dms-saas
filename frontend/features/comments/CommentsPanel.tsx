@@ -11,6 +11,7 @@ import { usePermissions } from '../../shared/hooks/usePermissions';
 import { PERMISSIONS } from '../../shared/lib/permissions';
 import { Avatar } from '../../shared/components/Avatar';
 
+import { DMS_LIMITS } from '../../shared/lib/limits';
 interface CommentAuthor {
   id: string;
   firstName?: string;
@@ -85,7 +86,7 @@ export function CommentsPanel({ documentId }: { documentId: string }) {
       {/* Composer */}
       <div className="flex gap-3 mb-6">
         <div className="flex-1">
-          <textarea
+          <textarea maxLength={DMS_LIMITS.commentBody}
             rows={2}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}

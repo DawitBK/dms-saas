@@ -20,6 +20,7 @@ import { usePermissions } from '../../shared/hooks/usePermissions';
 import { useAuthStore } from '../../state/auth.store';
 import { CLASSIFICATION_LABEL, type Classification } from '../../shared/lib/classification';
 
+import { DMS_LIMITS } from '../../shared/lib/limits';
 const RANK: Record<Classification, number> = { PUBLIC: 0, INTERNAL: 1, CONFIDENTIAL: 2, RESTRICTED: 3 };
 const LABEL = CLASSIFICATION_LABEL;
 
@@ -114,7 +115,7 @@ export function ClassificationControl({
               <p className="text-xs text-amber-700">
                 Lowering the classification lets more people open this document. Say why (at least 10 characters); it is written to the audit log.
               </p>
-              <textarea
+              <textarea maxLength={DMS_LIMITS.classificationReason}
                 className="ui-input w-full"
                 rows={3}
                 value={reason}

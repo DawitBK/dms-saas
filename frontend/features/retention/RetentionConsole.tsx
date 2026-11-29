@@ -7,6 +7,7 @@ import { apiClient } from '@/shared/lib/apiClient';
 import { PaginationControls } from '@/shared/components/ui/PaginationControls';
 import { useResetOnChange } from '../../shared/hooks/useResetOnChange';
 
+import { DMS_LIMITS } from '../../shared/lib/limits';
 const DISPOSAL_PAGE_SIZE = 15;
 
 function DocumentSearch({ value, onChange }: { value: string; onChange: (id: string) => void }) {
@@ -550,7 +551,7 @@ export function RetentionConsole() {
                   <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                     Policy Name *
                   </label>
-                  <input
+                  <input maxLength={DMS_LIMITS.retentionName}
                     type="text"
                     value={form.name}
                     onChange={(e) => setForm({ ...form, name: e.target.value })}
@@ -592,7 +593,7 @@ export function RetentionConsole() {
                   <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                     Trigger Event *
                   </label>
-                  <input
+                  <input maxLength={DMS_LIMITS.retentionTriggerEvent}
                     type="text"
                     list="retention-trigger-events"
                     value={form.triggerEvent}
@@ -608,7 +609,7 @@ export function RetentionConsole() {
                   <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                     Disposal Action *
                   </label>
-                  <input
+                  <input maxLength={DMS_LIMITS.retentionDisposalAction}
                     type="text"
                     list="retention-disposal-actions"
                     value={form.disposalAction}
@@ -626,7 +627,7 @@ export function RetentionConsole() {
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                   Authority *
                 </label>
-                <input
+                <input maxLength={DMS_LIMITS.retentionAuthority}
                   type="text"
                   value={form.authority}
                   onChange={(e) => setForm({ ...form, authority: e.target.value })}

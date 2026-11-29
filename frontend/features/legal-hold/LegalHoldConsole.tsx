@@ -7,6 +7,7 @@ import { apiClient, apiClientBlob } from '@/shared/lib/apiClient';
 import { DocumentMultiPicker, type PickedDocument } from '@/shared/components/DocumentMultiPicker';
 import { PaginationControls } from '@/shared/components/ui/PaginationControls';
 
+import { DMS_LIMITS } from '../../shared/lib/limits';
 interface HoldDocumentLink {
   id: string;
   documentId: string;
@@ -411,7 +412,7 @@ export function LegalHoldConsole() {
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                   Case Reference *
                 </label>
-                <input
+                <input maxLength={DMS_LIMITS.legalHoldCaseReference}
                   type="text"
                   value={createForm.caseReference}
                   onChange={(e) => setCreateForm({ ...createForm, caseReference: e.target.value })}
@@ -429,7 +430,7 @@ export function LegalHoldConsole() {
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                   Custodian Name *
                 </label>
-                <input
+                <input maxLength={DMS_LIMITS.legalHoldCustodian}
                   type="text"
                   value={createForm.custodianName}
                   onChange={(e) => setCreateForm({ ...createForm, custodianName: e.target.value })}
@@ -442,7 +443,7 @@ export function LegalHoldConsole() {
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                   Legal Basis * <span className="font-normal text-gray-500">(min 20 characters)</span>
                 </label>
-                <textarea
+                <textarea maxLength={DMS_LIMITS.legalHoldBasis}
                   value={createForm.legalBasis}
                   onChange={(e) => setCreateForm({ ...createForm, legalBasis: e.target.value })}
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
@@ -457,7 +458,7 @@ export function LegalHoldConsole() {
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                   Description * <span className="font-normal text-gray-500">(min 20 characters)</span>
                 </label>
-                <textarea
+                <textarea maxLength={DMS_LIMITS.legalHoldDescription}
                   value={createForm.description}
                   onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })}
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
@@ -471,7 +472,7 @@ export function LegalHoldConsole() {
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                   Expected Duration
                 </label>
-                <input
+                <input maxLength={DMS_LIMITS.legalHoldExpectedDuration}
                   type="text"
                   value={createForm.expectedDuration}
                   onChange={(e) => setCreateForm({ ...createForm, expectedDuration: e.target.value })}
@@ -527,7 +528,7 @@ export function LegalHoldConsole() {
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                   Closure Reference *
                 </label>
-                <input
+                <input maxLength={DMS_LIMITS.legalHoldClosureRef}
                   type="text"
                   value={releaseForm.closureRef}
                   onChange={(e) => setReleaseForm({ ...releaseForm, closureRef: e.target.value })}
@@ -540,7 +541,7 @@ export function LegalHoldConsole() {
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                   Release Reason *
                 </label>
-                <textarea
+                <textarea maxLength={DMS_LIMITS.legalHoldReleaseReason}
                   value={releaseForm.reason}
                   onChange={(e) => setReleaseForm({ ...releaseForm, reason: e.target.value })}
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white"

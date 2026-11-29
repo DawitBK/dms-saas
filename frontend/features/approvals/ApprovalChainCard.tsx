@@ -37,6 +37,7 @@ import {
   canActOnStep, canDelegateStep, delegationCandidates, delegationText, escalationText, personName,
 } from './stepAccess';
 
+import { DMS_LIMITS } from '../../shared/lib/limits';
 // Offline fallback only — the live list comes from
 // GET /assignment-advisory/roles?permission=approval:decide, resolved per
 // tenant, so a role customised via role:manage (or created at runtime) is
@@ -108,7 +109,7 @@ export function ApprovalChainCard(props: {
   const [auditModal, setAuditModal] = useState<{ reviewId: string; decision: 'PASS' | 'FLAG' } | null>(null);
   const [findings, setFindings] = useState('');
   const [resubmitAuditorId, setResubmitAuditorId] = useState('');
-  // audit 2026-08-11 UI/UX sweep #3: "reassign a stuck step" and
+  // AUDIT-FINDINGS-2026-08-11 UI/UX sweep #3: "reassign a stuck step" and
   // "admin-cancel a chain" used native window.prompt()/window.confirm() —
   // unstyled, non-ARIA, outside the design system — while the functionally
   // identical letters recovery flow (letters/[id]/page.tsx) already uses a
@@ -741,7 +742,7 @@ export function ApprovalChainCard(props: {
             {decisionModal.decision === 'REQUEST_CHANGES' && (
               <p className="text-xs text-text-muted mb-2">The item goes back to the author; the chain suspends until they resubmit.</p>
             )}
-            <textarea
+            <textarea maxLength={DMS_LIMITS.approvalComment}
               value={comment}
               onChange={(e) => setComment(e.target.value)}
               placeholder={decisionModal.decision === 'APPROVE' ? 'Optional comment…' : 'Comment…'}
@@ -788,7 +789,7 @@ export function ApprovalChainCard(props: {
             {auditModal.decision === 'FLAG' && (
               <p className="text-xs text-amber-700 mb-2">Findings are required — the item returns to the final approver, who owns the remediation.</p>
             )}
-            <textarea
+            <textarea maxLength={DMS_LIMITS.approvalFindings}
               value={findings}
               onChange={(e) => setFindings(e.target.value)}
               placeholder={auditModal.decision === 'PASS' ? 'Optional notes…' : 'Findings…'}
@@ -869,7 +870,7 @@ export function ApprovalChainCard(props: {
               {users.map((u) => <option key={u.id} value={u.id}>{u.firstName} {u.lastName} ({u.email})</option>)}
             </select>
             <label className="text-xs font-semibold block mb-1">Reason (min 10 characters)</label>
-            <textarea
+            <textarea maxLength={DMS_LIMITS.approvalReason}
               value={reassignReason}
               onChange={(e) => setReassignReason(e.target.value)}
               placeholder="Why is this step being reassigned?"
@@ -902,7 +903,7 @@ export function ApprovalChainCard(props: {
             <h3 id="cancel-chain-modal-title" className="text-sm font-bold mb-2">Cancel approval chain</h3>
             <p className="text-xs text-red-600 mb-3">Admin override — the document returns to Draft. This cannot be undone.</p>
             <label className="text-xs font-semibold block mb-1">Reason (min 10 characters)</label>
-            <textarea
+            <textarea maxLength={DMS_LIMITS.approvalReason}
               value={cancelChainReason}
               onChange={(e) => setCancelChainReason(e.target.value)}
               placeholder="Why is this chain being cancelled?"

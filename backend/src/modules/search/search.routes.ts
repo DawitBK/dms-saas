@@ -1,4 +1,6 @@
 import { Router } from "express";
+import { z } from "zod";
+import { AppError } from "../../core/AppError.js";
 import { asyncHandler } from "../../shared/asyncHandler.js";
 import { requirePermission } from "../../shared/auth.js";
 import { PERMISSIONS } from "../../config/permissions.js";
@@ -37,10 +39,19 @@ searchRoutes.get("/", requirePermission(PERMISSIONS.SEARCH_READ), asyncHandler(a
 
 searchRoutes.post("/saved", requirePermission(PERMISSIONS.SEARCH_READ), asyncHandler(async (req, res) => {
   const user = (req as any).user;
-  const { name, query, filters } = req.body;
-  if (!name || typeof name !== "string") throw new Error("Invalid name");
-  
-  const saved = await saveSearch(user.userId, name, query || "", filters ? JSON.stringify(filters) : undefined);
+  // Limits are the columns' (saved_searches.name 255, query 1000, filters 2000 as stored JSON). A bare `throw new Error` here was a 500, and an object `query`
+  // was a 500 from the model; both are now a 400 that names the field (central errorHandler, ZodError).
+  const parsed = z.object({
+    name: z.string().trim().min(1, "A saved search needs a name").max(255),
+    query: z.string().max(1000).optional().default(""),
+    filters: z.record(z.string(), z.unknown()).optional(),
+  }).parse(req.body);
+  const storedFilters = parsed.filters ? JSON.stringify(parsed.filters) : undefined;
+  if (storedFilters && storedFilters.length > 2000) {
+    throw new AppError(400, "ERR-VALIDATION", "The filters of a saved search can be at most 2000 characters once stored");
+  }
+
+  const saved = await saveSearch(user.userId, parsed.name, parsed.query, storedFilters);
   res.status(201).json(saved);
 }));
 

@@ -34,7 +34,7 @@ export const esigningRoutes = Router();
 // service still owns business validation (recipient eligibility, document
 // state and field ownership), while these schemas reject malformed data before
 // it reaches persistence or an expensive document operation.
-const uuidSchema = z.string().uuid();
+const uuidSchema = z.string().guid();
 // A drawn/typed/uploaded signature (SignaturePad.tsx) is submitted as a
 // data:image/png;base64 string from a 480x160 canvas, not plain text — even
 // a modest hand-drawn signature routinely base64-encodes past 10,000

@@ -13,8 +13,8 @@ import { AppError } from "../../core/AppError.js";
 const documentTypeSchema = z.object({
   code: z.string().min(2).max(10),
   name: z.string().min(1).max(255),
-  departmentId: z.string().uuid().nullable().optional(),
-  orgUnitId: z.string().uuid().nullable().optional(),
+  departmentId: z.string().guid().nullable().optional(),
+  orgUnitId: z.string().guid().nullable().optional(),
   defaultRetentionClass: z.string().min(1).max(50),
   requiresSignature: z.boolean().optional(),
   signatoryRole: z.string().max(100).optional().nullable(),

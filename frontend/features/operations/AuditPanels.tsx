@@ -26,6 +26,7 @@ import { Modal } from '../../shared/components/Modal';
 import { usePermissions } from '../../shared/hooks/usePermissions';
 import { PERMISSIONS } from '../../shared/lib/permissions';
 
+import { DMS_LIMITS } from '../../shared/lib/limits';
 type ChainBreak = {
   sequenceNumber: string;
   kind: 'hash' | 'ordering' | 'linkage';
@@ -497,7 +498,7 @@ export function IntegrityVerificationPanel() {
             You are recording that this break is <strong>known and explained</strong>. It does not repair anything and it is not hidden: it
             stays listed, and this acknowledgement is itself written to the audit log. Only do this when you know why it is there.
           </p>
-          <textarea
+          <textarea maxLength={DMS_LIMITS.auditAckReason}
             className="ui-input w-full"
             rows={3}
             placeholder="Why is this break known and harmless? (at least 20 characters)"

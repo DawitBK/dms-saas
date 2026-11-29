@@ -9,6 +9,7 @@ import { useState } from 'react';
 import { useAuthStore } from '../../../state/auth.store';
 import { API_BASE_URL } from '../../../shared/lib/apiConfig';
 
+import { DMS_LIMITS } from '../../../shared/lib/limits';
 // Build-time switch (inlined by Next). Dev machines only; see the note at the form.
 const SHOW_DEV_LOGIN = process.env.NEXT_PUBLIC_DEV_LOGIN === 'true';
 
@@ -371,7 +372,7 @@ export default function LoginPage() {
               {/* Email field */}
               <div className="mb-4">
                 <label className="ui-label">Email address</label>
-                <input
+                <input maxLength={DMS_LIMITS.userEmail}
                   type="email"
                   required
                   value={email}

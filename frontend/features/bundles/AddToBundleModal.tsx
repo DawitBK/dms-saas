@@ -12,6 +12,7 @@ import toast from 'react-hot-toast';
 import { Paperclip, Plus, RefreshCw, X } from 'lucide-react';
 import { listBundles, createBundle, addBundleItem, type DocumentBundle } from './api';
 
+import { DMS_LIMITS } from '../../shared/lib/limits';
 interface AddToBundleModalProps {
   documentId: string;
   documentTitle?: string;
@@ -125,7 +126,7 @@ export function AddToBundleModal({ documentId, documentTitle, onClose }: AddToBu
             <label className="block text-xs font-semibold text-text-secondary uppercase tracking-wider mb-1.5">
               Bundle name <span className="text-rose-500">*</span>
             </label>
-            <input
+            <input maxLength={DMS_LIMITS.bundleName}
               autoFocus
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
