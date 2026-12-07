@@ -151,7 +151,7 @@ workflowRoutes.post(
   requirePermission(PERMISSIONS.WORKFLOW_MANAGE),
   requireACL({ resourceType: "document", permission: "document:upload" }),
   asyncHandler(async (req, res) => {
-    const instance = await startWorkflow(String(req.params.id), req.user!.userId);
+    const instance = await startWorkflow(String(req.params.id), req.user!.userId, req.user!.tenantId);
     res.status(201).json({ data: instance });
   })
 );

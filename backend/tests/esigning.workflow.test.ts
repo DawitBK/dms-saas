@@ -83,6 +83,7 @@ const mockIsHiddenUser = jest.fn();
 jest.mock("../src/shared/platformAdmin.js", () => ({
   isHiddenUser: (...a: unknown[]) => mockIsHiddenUser(...a),
   withoutHiddenIds: async (ids: string[]) => ids,
+  restrictAuditToVisibleActors: async (where: unknown) => where,
 }));
 const fakeTx = { LOCK: { UPDATE: "UPDATE" }, afterCommit: jest.fn() };
 jest.mock("../src/shared/transaction.js", () => ({

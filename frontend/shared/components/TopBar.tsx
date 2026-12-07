@@ -10,6 +10,7 @@ import { useAuthStore } from '../../state/auth.store';
 import { useUIStore } from '../../state/ui.store';
 import { Avatar } from './Avatar';
 import { apiClient } from '../lib/apiClient';
+import { signOut } from '../lib/signOut';
 import { usePwaInstall } from '../hooks/usePwaInstall';
 
 interface Breadcrumb {
@@ -24,7 +25,7 @@ interface TopBarProps {
 }
 
 export const TopBar = ({ title, breadcrumbs, onMobileMenuToggle }: TopBarProps) => {
-  const { firstName, lastName, email, role, clearSession, accessToken } = useAuthStore();
+  const { firstName, lastName, email, role, accessToken } = useAuthStore();
   const toggleSidebar = useUIStore((s) => s.toggleSidebar);
   const router = useRouter();
   const { canInstall, isIos, isInstalled, promptInstall } = usePwaInstall();
@@ -45,7 +46,7 @@ export const TopBar = ({ title, breadcrumbs, onMobileMenuToggle }: TopBarProps) 
     firstName || lastName ? `${firstName ?? ''} ${lastName ?? ''}`.trim() : (email ?? 'User');
 
   const handleSignOut = () => {
-    clearSession();
+    signOut();
     router.push('/login');
   };
 

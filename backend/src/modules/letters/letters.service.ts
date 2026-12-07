@@ -69,6 +69,7 @@ export { recoverLetterAfterSigningClosed, reconcilePendingSignatureLetters } fro
 import { assertTransition, EDITABLE_STATES } from './LetterStateMachine.js';
 import { runInTransaction } from '../../shared/transaction.js';
 import { requireLegalHoldClear } from '../../shared/documentGuards.js';
+import { actsAsPlatformAdmin } from '../../shared/platformAdminActs.js';
 import { withWorkerTenantContext } from '../../shared/workerTenantContext.js';
 import { sanitizeFilename } from '../../shared/sanitizeFilename.js';
 import { resolveRoleUserIds } from '../../shared/assignmentAdvisory.js';
@@ -1078,7 +1079,7 @@ export async function updateLetter(id: string, input: unknown, user: CurrentUser
   const data = updateLetterSchema.parse(input);
   const letter = await Letter.findOne({ where: { id, tenantId: user.tenantId } });
   if (!letter) throw new AppError(404, 'ERR-LETTER-NOT-FOUND', 'Letter not found');
-  if (letter.createdBy !== user.userId)
+  if (letter.createdBy !== user.userId && !actsAsPlatformAdmin(user))
     throw new AppError(403, 'ERR-LETTER-NOT-OWNER', 'Only the drafter can edit this letter');
   if (!EDITABLE_STATES.includes(letter.status as any))
     throw new AppError(409, 'ERR-LETTER-STATE-INVALID', `Letter cannot be edited in status ${letter.status}`);
@@ -1171,7 +1172,7 @@ export async function addLetterAttachment(
 
   const letter = await Letter.findOne({ where: { id: letterId, tenantId: user.tenantId } });
   if (!letter) throw new AppError(404, 'ERR-LETTER-NOT-FOUND', 'Letter not found');
-  if (letter.createdBy !== user.userId)
+  if (letter.createdBy !== user.userId && !actsAsPlatformAdmin(user))
     throw new AppError(403, 'ERR-LETTER-NOT-OWNER', 'Only the drafter can attach files to this letter');
   if (!EDITABLE_STATES.includes(letter.status as any))
     throw new AppError(409, 'ERR-LETTER-STATE-INVALID', `Cannot attach files while the letter is ${letter.status}`);
@@ -1298,7 +1299,7 @@ export async function addLetterAttachment(
 export async function removeLetterAttachment(letterId: string, attachmentId: string, user: CurrentUser) {
   const letter = await Letter.findOne({ where: { id: letterId, tenantId: user.tenantId } });
   if (!letter) throw new AppError(404, 'ERR-LETTER-NOT-FOUND', 'Letter not found');
-  if (letter.createdBy !== user.userId)
+  if (letter.createdBy !== user.userId && !actsAsPlatformAdmin(user))
     throw new AppError(403, 'ERR-LETTER-NOT-OWNER', 'Only the drafter can remove attachments from this letter');
   if (!EDITABLE_STATES.includes(letter.status as any))
     throw new AppError(409, 'ERR-LETTER-STATE-INVALID', `Cannot remove attachments while the letter is ${letter.status}`);
@@ -1388,7 +1389,7 @@ export async function submitLetter(id: string, input: unknown, user: CurrentUser
   const { steps } = submitSchema.parse(input ?? {});
   const letter = await Letter.findOne({ where: { id, tenantId: user.tenantId } });
   if (!letter) throw new AppError(404, 'ERR-LETTER-NOT-FOUND', 'Letter not found');
-  if (letter.createdBy !== user.userId)
+  if (letter.createdBy !== user.userId && !actsAsPlatformAdmin(user))
     throw new AppError(403, 'ERR-LETTER-NOT-OWNER', 'Only the drafter can submit this letter');
   if (!EDITABLE_STATES.includes(letter.status as any))
     throw new AppError(409, 'ERR-LETTER-STATE-INVALID', `Letter cannot be submitted in status ${letter.status}`);
@@ -1644,7 +1645,7 @@ export async function decideStep(letterId: string, stepId: string, input: unknow
   // cannot approve their own letter, whatever step they hold. Returning it stays allowed (it only sends
   // it back to them). If the drafter is the only qualified approver, a department head reassigns the
   // step (reassignStep) — that is the intended escape, not self-approval.
-  if (decision === 'APPROVE' && letter.createdBy === user.userId) {
+  if (decision === 'APPROVE' && letter.createdBy === user.userId && !actsAsPlatformAdmin(user)) {
     throw new AppError(
       403,
       'ERR-SELF-APPROVAL',
@@ -2758,7 +2759,7 @@ export async function cancelLetter(id: string, input: unknown, user: CurrentUser
     // a Finance head must not tear down HR's in-flight letter. Own department and
     // everything below it, or tenant-wide authority (shared/orgScope.ts).
     await assertCanManageDepartment(user, letter.departmentId ?? '');
-  } else if (letter.createdBy !== user.userId) {
+  } else if (letter.createdBy !== user.userId && !actsAsPlatformAdmin(user)) {
     throw new AppError(403, 'ERR-LETTER-NOT-OWNER', 'Only the drafter can cancel this letter');
   }
 
@@ -2840,7 +2841,7 @@ export async function recallLetter(id: string, input: unknown, user: CurrentUser
   const { reason } = cancelLetterSchema.parse(input ?? {});
   const letter = await Letter.findOne({ where: { id, tenantId: user.tenantId } });
   if (!letter) throw new AppError(404, 'ERR-LETTER-NOT-FOUND', 'Letter not found');
-  if (letter.createdBy !== user.userId)
+  if (letter.createdBy !== user.userId && !actsAsPlatformAdmin(user))
     throw new AppError(403, 'ERR-LETTER-NOT-OWNER', 'Only the drafter can recall this letter');
   if (letter.status !== 'IN_REVIEW')
     throw new AppError(409, 'ERR-LETTER-STATE-INVALID', `A letter can only be recalled while it is in review (now ${letter.status})`);

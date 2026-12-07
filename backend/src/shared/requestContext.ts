@@ -18,6 +18,9 @@ interface RequestContext {
   // inside the SAME transaction/connection that carries `SET LOCAL
   // app.current_tenant` — no explicit `{ transaction }` threading required.
   transaction?: Transaction | null;
+  // Stamped by tenantContext for an authenticated request: the caller is the platform administrator. The one place guards without a user argument
+  // (legal hold, workflow tasks) ask. Never set outside a request, so workers and sweeps never get the platform administrator's bypass.
+  actorIsPlatformAdmin?: boolean;
 }
 
 export const requestContextStore = new AsyncLocalStorage<RequestContext>();
@@ -38,6 +41,15 @@ export function getRequestSourceIp(): string | undefined {
 export function setRequestTenantId(tenantId: string): void {
   const store = requestContextStore.getStore();
   if (store) store.tenantId = tenantId;
+}
+
+export function getRequestActorIsPlatformAdmin(): boolean {
+  return requestContextStore.getStore()?.actorIsPlatformAdmin === true;
+}
+
+export function setRequestActorIsPlatformAdmin(value: boolean): void {
+  const store = requestContextStore.getStore();
+  if (store) store.actorIsPlatformAdmin = value;
 }
 
 export function getRequestTransaction(): Transaction | null | undefined {
@@ -109,6 +121,7 @@ export const sequelizeClsNamespace = {
       correlationId: parent?.correlationId ?? '',
       tenantId: parent?.tenantId,
       sourceIp: parent?.sourceIp,
+      actorIsPlatformAdmin: parent?.actorIsPlatformAdmin,
       transaction: undefined,
     };
     return requestContextStore.run(child, () => callback(child));

@@ -51,6 +51,7 @@ import { enqueueWebsocketEvent } from "../../infrastructure/queue/outbox.js";
 import { logger } from "../../core/logger.js";
 import { runInTransaction } from "../../shared/transaction.js";
 import { requireDocumentAccess, requireLegalHoldClear } from "../../shared/documentGuards.js";
+import { actsAsPlatformAdmin } from "../../shared/platformAdminActs.js";
 import { assertACLAllow } from "../../shared/resolveACL.js";
 import { validateTransition } from "../documents/DocumentStateMachine.js";
 import { applyRetention } from "../retention/retentionEngine.js";
@@ -889,7 +890,7 @@ export async function submitForApproval(
   // decided (decideStep refuses self-approval) — refuse it up front instead of
   // creating a chain that is stuck from the first step.
   for (const step of finalSteps) {
-    if (step.assignedUserId && isAuthorOrSubmitter(step.assignedUserId, user.userId, item.ownerId))
+    if (!actsAsPlatformAdmin(user) && step.assignedUserId && isAuthorOrSubmitter(step.assignedUserId, user.userId, item.ownerId))
       throw new AppError(422, "ERR-STEP-SELF-APPROVAL", "You cannot assign an approval step to the item's author or submitter");
   }
 
@@ -1042,7 +1043,7 @@ export async function decideStep(chainId: string, stepId: string, input: unknown
   // declining your own item stays allowed (it only sends it back to you). If
   // the author is the only qualified approver, an approval admin reassigns the
   // step to someone else (reassignStep) — that is the intended escape, not self-approval.
-  if (decision === "APPROVE" && isAuthorOrSubmitter(user.userId, chain.submittedBy, item.ownerId)) {
+  if (decision === "APPROVE" && !actsAsPlatformAdmin(user) && isAuthorOrSubmitter(user.userId, chain.submittedBy, item.ownerId)) {
     throw new AppError(
       403,
       "ERR-SELF-APPROVAL",
@@ -1368,17 +1369,20 @@ async function assertAuditorIndependent(
 ) {
   // The hidden platform administrator holds audit-stage:decide but can never be picked (reads as an unknown user).
   await assertNotHiddenUser(auditorUserId, finalApprover.userId);
-  if (auditorUserId === item.ownerId)
-    throw new AppError(422, "ERR-AUDITOR-CONFLICT", "The auditor cannot be the item's author");
-  if (auditorUserId === finalApprover.userId)
-    throw new AppError(422, "ERR-AUDITOR-CONFLICT", "The auditor cannot be an approver of this item");
-  const decided = await ApprovalStep.findOne({
-    include: [{ model: ApprovalChain, as: "chain", where: { itemType: item.itemType, itemId: item.itemId }, attributes: [] }],
-    where: { decidedBy: auditorUserId },
-    transaction: tx,
-  });
-  if (decided)
-    throw new AppError(422, "ERR-AUDITOR-CONFLICT", "The auditor already decided a step on this item");
+  // Independence is a rule for everybody but the platform administrator, who is above it (owner decision 2026-12-03).
+  if (!actsAsPlatformAdmin(finalApprover)) {
+    if (auditorUserId === item.ownerId)
+      throw new AppError(422, "ERR-AUDITOR-CONFLICT", "The auditor cannot be the item's author");
+    if (auditorUserId === finalApprover.userId)
+      throw new AppError(422, "ERR-AUDITOR-CONFLICT", "The auditor cannot be an approver of this item");
+    const decided = await ApprovalStep.findOne({
+      include: [{ model: ApprovalChain, as: "chain", where: { itemType: item.itemType, itemId: item.itemId }, attributes: [] }],
+      where: { decidedBy: auditorUserId },
+      transaction: tx,
+    });
+    if (decided)
+      throw new AppError(422, "ERR-AUDITOR-CONFLICT", "The auditor already decided a step on this item");
+  }
 
   const membership = await UserTenant.findOne({ where: { userId: auditorUserId, tenantId: finalApprover.tenantId }, transaction: tx });
   if (!membership)

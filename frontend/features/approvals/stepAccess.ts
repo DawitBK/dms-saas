@@ -25,14 +25,19 @@ export function isEscalatedTo(step: ApprovalStepView, userId: string | null | un
   return Boolean(userId && (step.escalatedToUserIds ?? []).includes(userId));
 }
 
-/** May this person take a decision on the step (assignee, or somebody it was escalated to)? */
-export function canActOnStep(step: ApprovalStepView, userId: string | null | undefined): boolean {
-  return isAssignedTo(step, userId) || isEscalatedTo(step, userId);
+/** May this person take a decision on the step (assignee, or somebody it was escalated to)?
+ *  `asPlatformAdmin` is the viewer's own `platform:admin` permission: that account may act on any step (the server agrees:
+ *  `stepIsAssignedTo`). The flag is only ever true for that account itself, so nothing about it reaches anyone else. */
+export function canActOnStep(step: ApprovalStepView, userId: string | null | undefined, asPlatformAdmin = false): boolean {
+  return asPlatformAdmin || isAssignedTo(step, userId) || isEscalatedTo(step, userId);
 }
 
-/** Only the assignee may hand the step on; mandatory (locked) and already-delegated steps cannot be delegated. */
-export function canDelegateStep(step: ApprovalStepView, userId: string | null | undefined): boolean {
-  return step.status === 'PENDING' && !step.locked && !step.delegatedAt && isAssignedTo(step, userId);
+/** Only the assignee may hand the step on; mandatory (locked) and already-delegated steps cannot be delegated
+ *  (the platform administrator is not held to either, as on the server). */
+export function canDelegateStep(step: ApprovalStepView, userId: string | null | undefined, asPlatformAdmin = false): boolean {
+  if (step.status !== 'PENDING') return false;
+  if (asPlatformAdmin) return true;
+  return !step.locked && !step.delegatedAt && isAssignedTo(step, userId);
 }
 
 /** "Delegated by Jane Doe (on leave)" — null when the step was never delegated. */

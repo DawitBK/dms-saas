@@ -83,3 +83,25 @@ describe('delegationCandidates', () => {
     expect(out.map((u) => u.id)).toEqual(['b']);
   });
 });
+
+describe('the platform administrator (the viewer\'s own platform:admin permission)', () => {
+  it('may decide any step, assigned to it or not, and an ordinary viewer still may not', () => {
+    const s = step({ assignedUserId: 'someone-else' });
+    expect(canActOnStep(s, 'me', true)).toBe(true);
+    expect(canActOnStep(s, 'me', false)).toBe(false);
+    expect(canActOnStep(s, 'me')).toBe(false);
+  });
+
+  it('may delegate a locked or already-delegated step it does not hold; an ordinary viewer may not', () => {
+    const locked = step({ assignedUserId: 'someone-else', locked: true });
+    const delegated = step({ assignedUserId: 'someone-else', delegatedAt: '2026-10-01T00:00:00Z' });
+    expect(canDelegateStep(locked, 'me', true)).toBe(true);
+    expect(canDelegateStep(delegated, 'me', true)).toBe(true);
+    expect(canDelegateStep(locked, 'me', false)).toBe(false);
+    expect(canDelegateStep(delegated, 'me', false)).toBe(false);
+  });
+
+  it('still cannot delegate a step that is not pending', () => {
+    expect(canDelegateStep(step({ status: 'WAITING' }), 'me', true)).toBe(false);
+  });
+});

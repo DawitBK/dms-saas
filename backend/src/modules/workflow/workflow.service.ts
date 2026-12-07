@@ -1,4 +1,5 @@
 // SPRINT-5 (S5-01): Added audit events for workflow operations
+import { actsAsPlatformAdmin } from "../../shared/platformAdminActs.js";
 import { z } from "zod";
 import {
   AclEntry,
@@ -41,7 +42,7 @@ export interface WorkflowDefinitionData {
   stages: WorkflowStage[];
 }
 
-export async function startWorkflow(documentId: string, initiatorId: string) {
+export async function startWorkflow(documentId: string, initiatorId: string, tenantId: string) {
   const document = await Document.findByPk(documentId, {
     include: [
       {
@@ -52,7 +53,10 @@ export async function startWorkflow(documentId: string, initiatorId: string) {
     ]
   });
 
-  if (!document) throw new AppError(404, "ERR-DOCUMENT-NOT-FOUND", "Document not found");
+  // A document of another tenant answers exactly like a missing one (the route's ACL check does not read the tenant).
+  if (!document || String(document.tenantId) !== String(tenantId)) {
+    throw new AppError(404, "ERR-DOCUMENT-NOT-FOUND", "Document not found");
+  }
 
   // FIX: this force-wrote status: "IN_REVIEW" unconditionally regardless of
   // the document's current status — no frontend caller reaches this today
@@ -65,7 +69,12 @@ export async function startWorkflow(documentId: string, initiatorId: string) {
   const definition = (document as any).documentType?.workflowDefinitions?.[0];
   if (!definition) {
     logger.warn({ docType: (document as any).documentType?.code }, "no default workflow definition found");
-    return null;
+    // This returned null and the route answered 201 with `data: null`: the caller was told a workflow started when nothing had.
+    throw new AppError(
+      422,
+      "ERR-WORKFLOW-NO-DEFINITION",
+      "This document's type has no active default workflow. Create one under Operations, Workflow Definitions.",
+    );
   }
 
   const stagesData = JSON.parse(definition.definition) as WorkflowDefinitionData;
@@ -166,7 +175,7 @@ export async function processTaskDecision(
     throw new AppError(404, "ERR-TASK-NOT-FOUND", "Task not found or already processed");
   }
 
-  if (userRoles) {
+  if (userRoles && !actsAsPlatformAdmin()) {
     const assignedToUser = task.assignedToUserId;
     const assignedToRole = task.assignedToRole;
     if (assignedToUser && assignedToUser !== userId) {
@@ -182,7 +191,7 @@ export async function processTaskDecision(
   // Separation of duties, same rule as the unified engine (approvals.service.ts
   // decideStep): whoever started the workflow or owns the document cannot
   // decide its tasks.
-  if (instance.initiatedById === userId || instance.document?.ownerId === userId) {
+  if (!actsAsPlatformAdmin() && (instance.initiatedById === userId || instance.document?.ownerId === userId)) {
     throw new AppError(403, "ERR-SELF-APPROVAL", "You started or own this document and cannot decide its approval tasks yourself");
   }
   const definitionData = JSON.parse(instance.workflowDefinition.definition) as WorkflowDefinitionData;

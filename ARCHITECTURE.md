@@ -190,6 +190,8 @@ flagged `isSlaBreach: true` by `WorkflowWorker` rather than forced into a dead-e
 so it stays decidable. `escalationRole` is captured in the stage schema but not yet acted on by the
 worker (no automatic reassignment) — a documented gap, not a silent bug.
 
+`POST /documents/:id/workflow/start` answers `422 ERR-WORKFLOW-NO-DEFINITION` when the document's type has no active default definition (it used to answer 201 with `data: null`) and `404` for a document of another tenant. **No screen starts a legacy workflow, on purpose:** the unified approvals engine (`modules/approvals`, the document's Workflow tab) superseded it, so offering both would give a document two competing approval paths; the definitions and queue screens remain for existing data. Whether to retire the legacy engine is an owner decision.
+
 Definition CRUD (`GET/POST/PATCH/DELETE /workflow/definitions`, `workflow:read`/`workflow:manage`) is
 now reachable from **Operations → Workflow Definitions** (`WorkflowDefinitionsPanel`), including a
 stage builder (add/remove/reorder stages, role pickers sourced from `GET /roles`, SLA-hours input,

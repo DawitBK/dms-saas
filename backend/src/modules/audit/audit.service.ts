@@ -26,14 +26,14 @@ export type AuditInput = {
   isSuccess?: boolean;
   errorCode?: string | null;
   /** Set by writeAuditLog itself when it anonymised a platform-admin actor; callers never pass it. */
-  platformAdminMasked?: boolean;
+  restricted?: boolean;
 };
 
 /** See writeAuditLog: a platform admin's actions are recorded without any identifying field. */
 async function anonymisePlatformAdminActor(input: AuditInput): Promise<AuditInput> {
   if (!input.userId) return input;
   if (!(await getPlatformAdminUserIds()).includes(input.userId)) return input;
-  return { ...input, userId: null, userRole: null, sessionId: null, sourceIp: null, platformAdminMasked: true };
+  return { ...input, userId: null, userRole: null, sessionId: null, sourceIp: null, restricted: true };
 }
 
 /**
@@ -145,7 +145,7 @@ export async function writeAuditLog(rawInput: AuditInput, transaction?: Transact
    * keep their exact behaviour, and a write from a worker (no request
    * context) stays NULL as before.
    */
-  const sourceIp = input.platformAdminMasked ? null : (input.sourceIp ?? getRequestSourceIp() ?? null);
+  const sourceIp = input.restricted ? null : (input.sourceIp ?? getRequestSourceIp() ?? null);
   // R-02: which of this tenant's parallel chains this row joins. Chosen once
   // here so the lock key, the tip read and the inserted row all agree.
   const chainShard = pickChainShard();
@@ -282,6 +282,7 @@ export async function writeAuditLog(rawInput: AuditInput, transaction?: Transact
       // shards is still caught twice over, as a linkage break in the chain it
       // left and in the chain it joined.
       chainShard,
+      restricted: input.restricted === true,
       previousHash,
       entryHash
     }, { transaction: tx });

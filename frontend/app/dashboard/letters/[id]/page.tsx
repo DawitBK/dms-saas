@@ -587,9 +587,12 @@ export default function LetterDetailPage() {
   const myRoles = roles?.length ? roles : role ? [role] : [];
   const pendingStep = (letter.approvalSteps ?? []).find((s) => s.status === 'PENDING');
   const escalatedToMe = Boolean(pendingStep && userId && (pendingStep.escalatedToUserIds ?? []).includes(userId));
-  const canDecide = pendingStep && (pendingStep.assignedUserId === userId || (pendingStep.assignedRole && myRoles.includes(pendingStep.assignedRole)) || escalatedToMe) &&
+  // The platform administrator acts on any step, any letter and any draft (the server agrees: shared/platformAdminActs.ts).
+  // The flag is only ever true for that account itself.
+  const actsAsPlatformAdmin = can(PERMISSIONS.PLATFORM_ADMIN);
+  const canDecide = pendingStep && (actsAsPlatformAdmin || pendingStep.assignedUserId === userId || (pendingStep.assignedRole && myRoles.includes(pendingStep.assignedRole)) || escalatedToMe) &&
     (pendingStep.stepType === 'APPROVE' ? can(PERMISSIONS.LETTER_APPROVE) : can(PERMISSIONS.LETTER_REVIEW) || can(PERMISSIONS.LETTER_APPROVE));
-  const isDraftEditable = ['DRAFT', 'RETURNED'].includes(letter.status) && letter.createdBy === userId;
+  const isDraftEditable = ['DRAFT', 'RETURNED'].includes(letter.status) && (letter.createdBy === userId || actsAsPlatformAdmin);
   // Admin recovery (mirrors reassignStep's server-side gate): reassign a
   // stuck PENDING step when the assignee left or the role is unstaffed.
   const canReassign = letter.status === 'IN_REVIEW' && (can(PERMISSIONS.DEPT_MANAGE) || can(PERMISSIONS.ACL_BYPASS_ADMIN));
@@ -599,7 +602,7 @@ export default function LetterDetailPage() {
   // deactivated, request expired) — same admin recovery path, extended to
   // PENDING_SIGNATURE (see LetterStateMachine.ts's PENDING_SIGNATURE ->
   // CANCELLED transition).
-  const canRecall = letter.status === 'IN_REVIEW' && letter.createdBy === userId;
+  const canRecall = letter.status === 'IN_REVIEW' && (letter.createdBy === userId || actsAsPlatformAdmin);
   const recallNeedsReason = (letter.approvalSteps ?? []).some((s) => s.status === 'APPROVED' || s.status === 'RETURNED');
   const canAdminCancel = ['IN_REVIEW', 'PENDING_SIGNATURE'].includes(letter.status) && (can(PERMISSIONS.DEPT_MANAGE) || can(PERMISSIONS.ACL_BYPASS_ADMIN));
   // Approved but never signed: the drafter (or a department head) can withdraw it with a reason; a signed,
@@ -608,7 +611,7 @@ export default function LetterDetailPage() {
     letter.status === 'APPROVED' && !letter.referenceNumber &&
     (letter.createdBy === userId || can(PERMISSIONS.DEPT_MANAGE) || can(PERMISSIONS.ACL_BYPASS_ADMIN));
   // Separation of duties: the drafter cannot approve their own letter (backend ERR-SELF-APPROVAL); they can still return it.
-  const isOwnLetter = letter.createdBy === userId;
+  const isOwnLetter = letter.createdBy === userId && !actsAsPlatformAdmin;
 
   // An outgoing composed letter that has cleared approval but has NOT been
   // signed yet: status APPROVED with no filed document. Signing is now a

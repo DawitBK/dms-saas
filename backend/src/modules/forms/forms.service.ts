@@ -44,6 +44,7 @@ import { reserveStorageQuota } from '../documents/quotaService.js';
 import { assertStatusPermission } from '../documents/statusPermissions.service.js';
 import { hiddenUserIds } from '../../shared/platformAdmin.js';
 import { requireLegalHoldClear } from '../../shared/documentGuards.js';
+import { actsAsPlatformAdmin } from '../../shared/platformAdminActs.js';
 import { validateTransition } from '../documents/DocumentStateMachine.js';
 import { getUserDepartmentIds } from '../approvals/stepRules.js';
 import {
@@ -1622,7 +1623,7 @@ async function loadFilerInstance(
   if (!template) throw notFound();
   const document = await Document.findByPk(instance.documentId);
   if (!document || document.deletedAt || document.tenantId !== user.tenantId) throw notFound();
-  if (instance.createdBy !== user.userId && document.ownerId !== user.userId) {
+  if (instance.createdBy !== user.userId && document.ownerId !== user.userId && !actsAsPlatformAdmin(user)) {
     throw new AppError(403, 'ERR-NOT-FORM-FILER', 'Only the person who filed this form can edit, withdraw or cancel it');
   }
   if (template.instanceApproval !== 'chain') {

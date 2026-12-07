@@ -48,6 +48,10 @@ RUN npm prune --omit=dev
 FROM node:22-bookworm-slim AS runtime
 ENV NODE_ENV=production
 WORKDIR /repo
+# The base image's own npm (10.9.x) bundles cross-spawn 7.0.6, which the Trivy gate flags as a fixable CRITICAL (command injection on Windows;
+# fixed in 7.1.0). Nothing here runs npm (the container starts `node` directly), and the application's own cross-spawn comes from the lockfile, so the
+# fix is the toolchain's: npm 11.21.3 no longer carries cross-spawn at all. Keep this pin; bump it, never remove the line, when a newer npm is wanted.
+RUN npm install -g npm@11.21.3 && npm cache clean --force
 
 # Runtime shared libraries `canvas` dynamically links against (no -dev
 # headers needed here, unlike the deps/build stages — this is the shared

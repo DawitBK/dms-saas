@@ -39,6 +39,7 @@ import { incidentGate } from "../../modules/license/incidentGate.js";
 import { authenticate, requirePermission } from "../../shared/auth.js";
 import { admissionControl, tenantContext } from "../../shared/middleware.js";
 import { PERMISSIONS } from "../../config/permissions.js";
+import { maskHiddenUsersInResponses } from "../../shared/platformAdmin.js";
 import { config } from "../../config/env.js";
 import { createRedisRateLimitStore } from "../../infrastructure/cache/rateLimitStore.js";
 
@@ -96,6 +97,8 @@ protectedRoutes.use(userRateLimiter);
 // observability keeps working while the process is shedding.
 protectedRoutes.use(admissionControl);
 protectedRoutes.use(tenantContext);
+// The platform administrator is blanked out of every reply anybody else receives (shared/platformAdmin.ts).
+protectedRoutes.use(maskHiddenUsersInResponses());
 
 protectedRoutes.use("/users", userRoutes);
 protectedRoutes.use("/departments", departmentRoutes);

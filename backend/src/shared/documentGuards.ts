@@ -1,6 +1,7 @@
 // SPRINT-4/5: keep these guards aligned with ACL, legal hold, and terminal-state enforcement.
 import { AppError } from "../core/AppError.js";
 import { PERMISSIONS, userHasPermission } from "../config/permissions.js";
+import { actsAsPlatformAdmin } from "./platformAdminActs.js";
 
 export type GuardDocument = {
   id: string;
@@ -46,7 +47,8 @@ export function requireDocumentAccess(document: GuardDocument, user: GuardUser) 
 }
 
 export function requireLegalHoldClear(document: GuardDocument) {
-  if (document.isOnLegalHold) {
+  // The platform administrator is above a legal hold (owner decision 2026-12-03). Only a request it makes: background work never has the flag.
+  if (document.isOnLegalHold && !actsAsPlatformAdmin()) {
     throw new AppError(403, "ERR-HOLD-MODIFICATION-BLOCKED", "Document is under legal hold");
   }
 }
@@ -73,7 +75,7 @@ export function assertNotTrashed(document: Pick<GuardDocument, "status"> & { del
 }
 
 export function requireCheckoutOwner(document: GuardDocument, user: GuardUser) {
-  if (document.checkout?.checkedOutBy !== user.userId) {
+  if (document.checkout?.checkedOutBy !== user.userId && !actsAsPlatformAdmin(user)) {
     throw new AppError(403, "ERR-CHECKOUT-OWNER-REQUIRED", "Document must be checked out by the current user");
   }
 }

@@ -20,11 +20,17 @@
     "e2e:ui": "playwright test --ui",
     "e2e:report": "playwright show-report"
   },
+  "overrides": {
+    "ws": "^8.23.1"
+  },
   "devDependencies": {
     "@playwright/test": "^1.62.1",
     "concurrently": "^8.2.2",
     "jsdom": "^30.0.1",
     "prettier": "^3.3.3",
     "typescript": "^5.6.3"
+  },
+  "dependencies": {
+    "socket.io-client": "^4.8.1"
   }
 }

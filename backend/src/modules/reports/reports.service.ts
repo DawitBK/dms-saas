@@ -281,6 +281,7 @@ const REPORTS: ReportDef[] = [
                 SUM(CASE WHEN is_success THEN 0 ELSE 1 END)::int AS failures
          FROM audit_logs
          WHERE document_id IN (SELECT id FROM documents WHERE tenant_id = :tenantId)
+           AND restricted = FALSE  -- the platform administrator's own actions are in no one else's totals
            AND (CAST(:from AS timestamptz) IS NULL OR timestamp >= CAST(:from AS timestamptz))
            AND (CAST(:to AS timestamptz) IS NULL OR timestamp <= CAST(:to AS timestamptz))
          GROUP BY event_type ORDER BY count DESC`,

@@ -76,8 +76,9 @@ test.describe('every dashboard screen mounts for every kind of person', () => {
         if (/\/login/.test(page.url())) { problems.push(`${route}: bounced to login`); continue; }
         const crashed = await page.locator('text=/Unhandled Runtime Error|Application error: a client-side exception|Internal Server Error/i').count();
         if (crashed) problems.push(`${route}: crash screen`);
-        const empty = (await page.locator('body').innerText()).trim().length < 20;
-        if (empty) problems.push(`${route}: empty page`);
+        // The text is read once the page has had time to render, not at DOMContentLoaded: a slow runner measured the unhydrated shell and called /settings empty.
+        const rendered = await expect.poll(async () => (await page.locator('body').innerText()).trim().length, { timeout: 15_000 }).toBeGreaterThanOrEqual(20).then(() => true, () => false);
+        if (!rendered) problems.push(`${route}: empty page`);
         await page.waitForTimeout(250);
         if (route === '/dashboard' || route === '/dashboard/documents' || route === '/dashboard/browse') await shot(page, `${key}-${route.replace(/\W+/g, '_')}`);
       }
@@ -348,6 +349,12 @@ test.describe('platform administrator is invisible in DMS', () => {
     expect(emails).not.toContain('someone@example.com');
     const roles = await (await page.request.get('http://localhost:7100/api/v1/roles', { headers })).json();
     expect(JSON.stringify(roles)).not.toContain('PLATFORM_ADMIN');
+    // The audit trail an ordinary administrator reads names no marker, flag or role of the platform administrator in any row (found by walking the mirror
+    // copy 2026-12-05: every row carried a field named after it, even when false).
+    const audit = await page.request.get('http://localhost:7100/api/v1/audit?limit=200', { headers });
+    expect(audit.status()).toBe(200);
+    const auditText = await audit.text();
+    expect(auditText).not.toMatch(/platform[ _-]?admin|"restricted"/i);
     await page.goto('/operations?panel=roles');
     await page.waitForLoadState('networkidle').catch(() => {});
     expect(await page.locator('body').innerText()).not.toMatch(/PLATFORM_ADMIN|Platform Admin/);

@@ -24,6 +24,8 @@ export class AuditLog extends Model<InferAttributes<AuditLog>, InferCreationAttr
   declare chainShard: CreationOptional<number>;
   declare previousHash: string | null;
   declare entryHash: string | null;
+  /** True when the row records an action of the platform administrator (recorded without who/role/address/session). Shown only to the platform administrator; not part of the hash. */
+  declare restricted: CreationOptional<boolean>;
 }
 
 export function initAuditLog() {
@@ -47,7 +49,8 @@ export function initAuditLog() {
       errorCode: DataTypes.STRING(100),
       previousHash: DataTypes.STRING(64),
       chainShard: { type: DataTypes.SMALLINT, allowNull: false, defaultValue: 0 },
-      entryHash: DataTypes.STRING(64)
+      entryHash: DataTypes.STRING(64),
+      restricted: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false }
     },
     {
       sequelize,
@@ -55,6 +58,9 @@ export function initAuditLog() {
       timestamps: false,
       updatedAt: false,
       underscored: true,
+      // Never part of an answer: it is a filter the server applies to who may read the row, not something a reader is told. Naming it in a response
+      // (even as false) would tell every reader that rows of this kind exist (owner requirement 2026-12-03: nothing readable reveals the platform administrator).
+      defaultScope: { attributes: { exclude: ["restricted"] } },
       hooks: {
         beforeUpdate: () => {
           throw new Error("Audit log entries are immutable and cannot be updated");

@@ -26,6 +26,7 @@ import { assertNotHiddenUser } from "../../shared/platformAdmin.js";
 import { validateTransition } from "../documents/DocumentStateMachine.js";
 import { applyRetention } from "../retention/retentionEngine.js";
 import { requireLegalHoldClear, type GuardDocument } from "../../shared/documentGuards.js";
+import { actsAsPlatformAdmin } from "../../shared/platformAdminActs.js";
 import { MY_WORK_QUEUE_CAP, grantChainParticipantAcl, type CurrentUser } from "./approvals.service.js";
 
 /** Same realtime gap as approvals.service.ts's emitApprovalChainUpdated
@@ -71,7 +72,7 @@ export async function decideAuditReview(reviewId: string, input: unknown, user: 
   if (!review) throw new AppError(404, "ERR-AUDIT-REVIEW-NOT-FOUND", "Audit review not found");
   if (review.status !== "PENDING")
     throw new AppError(409, "ERR-AUDIT-REVIEW-DECIDED", "This audit review has already been decided");
-  if (review.auditorUserId !== user.userId)
+  if (review.auditorUserId !== user.userId && !actsAsPlatformAdmin(user))
     throw new AppError(403, "ERR-AUDIT-NOT-ASSIGNED", "This audit review is not assigned to you");
 
   // M4: a trashed/deleted document must not be decidable — otherwise the
@@ -176,7 +177,7 @@ export async function resubmitToAudit(itemId: string, auditorUserId: string, use
   }
   // The hidden platform administrator can never be picked as an auditor (answers like an unknown user).
   await assertNotHiddenUser(auditorUserId, user.userId);
-  if (auditorUserId === user.userId)
+  if (auditorUserId === user.userId && !actsAsPlatformAdmin(user))
     throw new AppError(422, "ERR-AUDITOR-CONFLICT", "The auditor cannot be an approver of this item");
 
   const review = await runInTransaction(async (tx) => {
@@ -249,7 +250,7 @@ export async function reassignAuditor(reviewId: string, newAuditorUserId: string
   }
   if (!newAuditorUserId) throw new AppError(422, "ERR-AUDITOR-REQUIRED", "auditorUserId is required");
   await assertNotHiddenUser(newAuditorUserId, user.userId);
-  if (newAuditorUserId === review.assignedBy)
+  if (newAuditorUserId === review.assignedBy && !actsAsPlatformAdmin(user))
     throw new AppError(422, "ERR-AUDITOR-CONFLICT", "The auditor cannot be the approver who assigned the audit");
 
   const newAuditor = await User.findOne({ where: { id: newAuditorUserId, isActive: true } });

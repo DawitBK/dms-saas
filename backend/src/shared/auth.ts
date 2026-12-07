@@ -30,7 +30,8 @@ import { config } from '../config/env.js';
 import { AppError } from '../core/AppError.js';
 import { writeAuditLog } from '../modules/audit/audit.service.js';
 import { AUDIT_EVENTS } from '../modules/audit/auditEvents.js';
-import { type Permission } from '../config/permissions.js';
+import { PERMISSIONS, type Permission } from '../config/permissions.js';
+import { missingPermissionMessage, permissionForAudit } from './platformAdminActs.js';
 import { resolveUnionPermissions } from '../modules/roles/roles.service.js';
 import { getCacheRedis } from '../infrastructure/cache/redis.js';
 import { UserSessionCutoff } from '../infrastructure/database/index.js';
@@ -735,7 +736,8 @@ export function requirePermission(permission: Permission) {
           userRole: req.user.role,
           sourceIp: req.ip ?? null,
           actionDetails: {
-            permission,
+            // The platform administrator's permission is never named in a record anyone else can read (shared/platformAdminActs.ts).
+            permission: permissionForAudit(permission),
             method: req.method,
             path: req.originalUrl,
             roles: req.user.roles, // Include all roles for audit trail
@@ -749,7 +751,7 @@ export function requirePermission(permission: Permission) {
       throw new AppError(
         403,
         'ERR-PERMISSION-DENIED',
-        `Missing permission: ${permission}`,
+        missingPermissionMessage(permission),
       );
     }
     next();
@@ -770,7 +772,7 @@ export function requireAnyPermission(...permissions: Permission[]) {
       next();
       return;
     }
-    throw new AppError(403, 'ERR-PERMISSION-DENIED', `Missing one of: ${permissions.join(', ')}`);
+    throw new AppError(403, 'ERR-PERMISSION-DENIED', `Missing one of: ${permissions.filter((p) => p !== PERMISSIONS.PLATFORM_ADMIN).join(', ') || 'a permission you do not hold'}`);
   };
 }
 

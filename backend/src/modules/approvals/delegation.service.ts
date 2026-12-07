@@ -30,6 +30,7 @@ import { writeAuditLog } from "../audit/audit.service.js";
 import { fanOut } from "../notifications/notifications.service.js";
 import { runInTransaction } from "../../shared/transaction.js";
 import { requireLegalHoldClear } from "../../shared/documentGuards.js";
+import { actsAsPlatformAdmin } from "../../shared/platformAdminActs.js";
 import { getResolvedRolePermissions } from "../roles/roles.service.js";
 import { hasOrgWideTemplateAuthority } from "../forms/formTemplateScope.js";
 import {
@@ -111,9 +112,9 @@ export async function delegateStep(chainId: string, stepId: string, input: unkno
     throw new AppError(403, "ERR-STEP-NOT-ASSIGNED", "Only the person this step is assigned to can delegate it");
   if (!hasPermission(user, PERMISSIONS.APPROVAL_DECIDE))
     throw new AppError(403, "ERR-PERMISSION-DENIED", "Missing permission: " + PERMISSIONS.APPROVAL_DECIDE);
-  if (step.locked)
+  if (step.locked && !actsAsPlatformAdmin(user))
     throw new AppError(409, "ERR-STEP-LOCKED", "This is a mandatory step of the approval recipe and cannot be delegated — ask an approval admin to reassign it");
-  if (step.delegatedAt)
+  if (step.delegatedAt && !actsAsPlatformAdmin(user))
     throw new AppError(409, "ERR-STEP-ALREADY-DELEGATED", "This step was already delegated to you and cannot be delegated again");
   if (toUserId === user.userId)
     throw new AppError(422, "ERR-DELEGATE-SELF", "You cannot delegate a step to yourself");
@@ -125,7 +126,7 @@ export async function delegateStep(chainId: string, stepId: string, input: unkno
   }
   await assertRoleStepDepartmentScope(step, user, user.tenantId, item.departmentId, ENGINE_STEP_RULES);
 
-  if (isAuthorOrSubmitter(toUserId, chain.submittedBy, item.ownerId))
+  if (!actsAsPlatformAdmin(user) && isAuthorOrSubmitter(toUserId, chain.submittedBy, item.ownerId))
     throw new AppError(422, "ERR-STEP-SELF-APPROVAL", "You cannot delegate an approval step to the item's author or submitter");
   // Tenant member, active, holds approval:decide, and not the hidden platform administrator (404 like an unknown user).
   await assertStepIsActionable({ stepType: step.stepType, assignedUserId: toUserId }, user.tenantId, item.departmentId, ENGINE_STEP_RULES);

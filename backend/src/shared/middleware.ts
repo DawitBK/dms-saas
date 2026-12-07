@@ -7,7 +7,8 @@ import { logger } from "../core/logger.js";
 import { sequelize } from "../infrastructure/database/index.js";
 import { ZodError } from "zod";
 import type { Permission } from "../config/permissions.js";
-import { runWithContext, setRequestTenantId, setRequestTransaction, getRequestTenantId } from "./requestContext.js";
+import { runWithContext, setRequestTenantId, setRequestTransaction, getRequestTenantId, setRequestActorIsPlatformAdmin } from "./requestContext.js";
+import { actorIsPlatformAdmin } from "./platformAdminActs.js";
 import { describeDatabaseError, isCapacityError, isInvalidTextRepresentation } from "./dbErrors.js";
 import { config } from "../config/env.js";
 import { requestsInFlight, requestsShed } from "../infrastructure/metrics.js";
@@ -355,6 +356,8 @@ export async function tenantContext(req: Request, res: Response, next: NextFunct
   // Make the acting tenant available to deep call sites (audit stamping)
   // via AsyncLocalStorage — no signature threading required.
   setRequestTenantId(tenantId);
+  // The guards that take no user (legal hold, workflow tasks) ask whether THIS request is the platform administrator's (shared/platformAdminActs.ts).
+  setRequestActorIsPlatformAdmin(actorIsPlatformAdmin(req.user));
 
   let transaction: Awaited<ReturnType<typeof sequelize.transaction>> | undefined;
   let settled = false;

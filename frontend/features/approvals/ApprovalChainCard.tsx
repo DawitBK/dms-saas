@@ -367,9 +367,10 @@ export function ApprovalChainCard(props: {
   // makes the button's visibility agree with what the backend will accept.
   // (stepAccess.ts, tested.) An ESCALATED step may also be decided by the people it was escalated to
   // (department head / approval admins) — the assignee keeps it, so both pass canActOnStep.
-  const canDecide = pendingStep && canActOnStep(pendingStep, userId) && can(PERMISSIONS.APPROVAL_DECIDE) && chain?.status === 'IN_REVIEW';
+  const actsAsPlatformAdmin = can(PERMISSIONS.PLATFORM_ADMIN);
+  const canDecide = pendingStep && canActOnStep(pendingStep, userId, actsAsPlatformAdmin) && can(PERMISSIONS.APPROVAL_DECIDE) && chain?.status === 'IN_REVIEW';
   const canDelegate = Boolean(
-    pendingStep && canDelegateStep(pendingStep, userId) && can(PERMISSIONS.APPROVAL_DECIDE) && chain?.status === 'IN_REVIEW',
+    pendingStep && canDelegateStep(pendingStep, userId, actsAsPlatformAdmin) && can(PERMISSIONS.APPROVAL_DECIDE) && chain?.status === 'IN_REVIEW',
   );
   const delegateCandidates = delegateModal
     ? delegationCandidates(delegateModal.step, delegateUsersData?.data ?? [], userId, chain?.submittedBy)

@@ -5,7 +5,7 @@
 | Metric | Result |
 |---|---|
 | Product | DMS |
-| Test suites | 120 passed / 120 total |
-| Tests | 1724 passed / 1724 total |
+| Test suites | 124 passed / 124 total |
+| Tests | 1763 passed / 1763 total |
 | Failed | 0 |
 | Status | PASS |

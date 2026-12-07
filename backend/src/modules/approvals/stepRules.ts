@@ -40,6 +40,7 @@
 // to be kept in agreement by hand.
 
 import { assertNotHiddenUser, notPlatformAdminSql } from "../../shared/platformAdmin.js";
+import { actsAsPlatformAdmin } from "../../shared/platformAdminActs.js";
 import { QueryTypes, type Transaction as SequelizeTransaction } from "sequelize";
 import { AppError } from "../../core/AppError.js";
 import { PERMISSIONS, type Permission } from "../../config/permissions.js";
@@ -119,6 +120,8 @@ export function stepIsAssignedTo(
   step: { assignedUserId?: string | null; assignedRole?: string | null },
   user: CurrentUser,
 ): boolean {
+  // The platform administrator may act on any step, assigned to it or not (owner decision 2026-12-03).
+  if (actsAsPlatformAdmin(user)) return true;
   if (step.assignedUserId) return step.assignedUserId === user.userId;
   if (step.assignedRole) return (user.roles ?? [user.role]).includes(step.assignedRole);
   return false;

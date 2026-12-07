@@ -43,6 +43,22 @@ const DEFAULT_ALLOWED_MIMES = new Set([
 ]);
 
 /**
+ * The extension rule alone (no bytes needed). A resumable upload is checked with this when it STARTS, so a forbidden file is refused before
+ * hundreds of megabytes are sent; `validateUploadedFile` repeats it with the byte check once the file is complete.
+ */
+export function assertExtensionAllowed(filename: string): string {
+  const ext = filename.toLowerCase().match(/\.[^.]+$/)?.[0] ?? "";
+  if (BLOCKED_EXTENSIONS.has(ext)) {
+    throw new AppError(
+      415,
+      "MIME_NOT_ALLOWED",
+      `File extension ${ext} is not permitted for security reasons`
+    );
+  }
+  return ext;
+}
+
+/**
  * Validate uploaded file using byte-sniffing and extension blocking.
  * Throws AppError on violation.
  */
@@ -52,14 +68,7 @@ export async function validateUploadedFile(
   cabinetId?: string
 ): Promise<void> {
   // Check blocked extensions first
-  const ext = filename.toLowerCase().match(/\.[^.]+$/)?.[0] ?? "";
-  if (BLOCKED_EXTENSIONS.has(ext)) {
-    throw new AppError(
-      415,
-      "MIME_NOT_ALLOWED",
-      `File extension ${ext} is not permitted for security reasons`
-    );
-  }
+  const ext = assertExtensionAllowed(filename);
 
   // Sniff actual MIME from file bytes
   const detected = await fileTypeFromBuffer(buffer);

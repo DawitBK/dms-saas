@@ -93,6 +93,7 @@ import {
 } from "../src/modules/approvals/approvals.service.js";
 import { delegateStep } from "../src/modules/approvals/delegation.service.js";
 import { withdrawOwnSubmission } from "../src/modules/approvals/withdraw.service.js";
+import { decideAuditReview } from "../src/modules/approvals/auditStage.service.js";
 
 const TENANT = "examplecorp";
 const HIDDEN = "00000000-0000-4000-8000-0000000000ad";
@@ -687,5 +688,104 @@ describe("decideStep — an escalatee", () => {
     mockApprovalChain.findOne.mockResolvedValue(chainRow({ submittedBy: escalatee.userId }));
     mockApprovalStep.findOne.mockResolvedValue(stepRow({ assignedUserId: DELEGATE, escalatedToUserIds: [escalatee.userId] }));
     await expect(decideStep(CHAIN_ID, STEP_ID, { decision: "APPROVE" }, escalatee)).rejects.toMatchObject({ code: "ERR-SELF-APPROVAL" });
+  });
+});
+
+// ── 2026-12-03: the platform administrator is above every in-app rule; everybody else is held to each one ────
+// (owner decision, final). The licence gate, the incident lock and owner verification are NOT lifted: platform-wide containment.
+describe("the platform administrator is above the approval rules, an ordinary user is not", () => {
+  const PA_ID = "00000000-0000-4000-8000-0000000000fa";
+  const platformAdmin = {
+    userId: PA_ID, tenantId: TENANT, role: "PLATFORM_ADMIN", roles: ["PLATFORM_ADMIN"],
+    permissions: [PERMISSIONS.APPROVAL_DECIDE, PERMISSIONS.AUDIT_STAGE_DECIDE, PERMISSIONS.PLATFORM_ADMIN, PERMISSIONS.DOCUMENT_READ_ALL],
+  };
+  const outcome = (p: Promise<unknown>) => p.then(() => null, (e: { code?: string }) => e?.code ?? "unknown error");
+
+  describe("deciding a step", () => {
+    beforeEach(() => {
+      mockApprovalChain.findOne.mockResolvedValue(chainRow({ submittedBy: PA_ID }));
+      mockApprovalStep.findOne.mockResolvedValue(stepRow({ assignedUserId: PA_ID }));
+    });
+
+    it("may approve what it submitted itself", async () => {
+      expect(await outcome(decideStep(CHAIN_ID, STEP_ID, { decision: "APPROVE" }, platformAdmin))).not.toBe("ERR-SELF-APPROVAL");
+    });
+    it("an ordinary user who submitted it is still refused (same chain, same step)", async () => {
+      const ordinary = { ...approver, userId: PA_ID };
+      expect(await outcome(decideStep(CHAIN_ID, STEP_ID, { decision: "APPROVE" }, ordinary))).toBe("ERR-SELF-APPROVAL");
+    });
+
+    it("may decide a step that is assigned to somebody else", async () => {
+      mockApprovalChain.findOne.mockResolvedValue(chainRow());
+      mockApprovalStep.findOne.mockResolvedValue(stepRow({ assignedUserId: DELEGATE }));
+      await decideStep(CHAIN_ID, STEP_ID, { decision: "REQUEST_CHANGES", comment: "sent back by the platform administrator" }, platformAdmin);
+      expect(mockApprovalStep.update).toHaveBeenCalledWith(
+        expect.objectContaining({ status: "CHANGES_REQUESTED", decidedBy: PA_ID }),
+        expect.anything(),
+      );
+    });
+    it("an ordinary user is still refused a step that is not theirs", async () => {
+      mockApprovalChain.findOne.mockResolvedValue(chainRow());
+      mockApprovalStep.findOne.mockResolvedValue(stepRow({ assignedUserId: DELEGATE }));
+      expect(await outcome(decideStep(CHAIN_ID, STEP_ID, { decision: "REQUEST_CHANGES" }, approver))).toBe("ERR-STEP-NOT-ASSIGNED");
+      expect(mockApprovalStep.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("withdrawing a submission", () => {
+    beforeEach(() => {
+      mockFormInstance.findByPk.mockResolvedValue({ id: "fi-1", documentId: "doc-fi", templateId: "ft-1" });
+      mockApprovalStep.findOne.mockResolvedValue(stepRow({ assignedUserId: APPROVER }));
+      mockDocument.findByPk.mockResolvedValue(docRow({ id: "doc-fi", ownerId: FILER }));
+      mockApprovalChain.findOne.mockResolvedValue(chainRow({ itemType: "FORM_INSTANCE", itemId: "fi-1", submittedBy: FILER }));
+    });
+    it("may withdraw somebody else's submission", async () => {
+      expect(await outcome(withdrawOwnSubmission("FORM_INSTANCE", "fi-1", "taken back by the platform administrator", platformAdmin))).not.toBe("ERR-NOT-ITEM-OWNER");
+    });
+    it("an administrator with every other permission is still refused", async () => {
+      const everythingButThat = { ...orgAdmin, permissions: [...orgAdmin.permissions] };
+      expect(await outcome(withdrawOwnSubmission("FORM_INSTANCE", "fi-1", undefined, everythingButThat))).toBe("ERR-NOT-ITEM-OWNER");
+    });
+  });
+
+  describe("delegating a step", () => {
+    beforeEach(() => {
+      mockApprovalChain.findOne.mockResolvedValue(chainRow());
+    });
+    it("may delegate a mandatory step that is assigned to somebody else, and a step that was already delegated", async () => {
+      for (const over of [{ locked: true }, { delegatedAt: new Date() }]) {
+        mockApprovalStep.findOne.mockResolvedValue(stepRow({ assignedUserId: DELEGATE, ...over }));
+        const code = await outcome(delegateStep(CHAIN_ID, STEP_ID, { toUserId: DELEGATE, reason: "handed over by the platform administrator" }, platformAdmin));
+        expect(["ERR-STEP-NOT-ASSIGNED", "ERR-STEP-LOCKED", "ERR-STEP-ALREADY-DELEGATED"]).not.toContain(code);
+      }
+    });
+    it("an ordinary assignee is still refused a mandatory step and a second delegation", async () => {
+      mockApprovalStep.findOne.mockResolvedValue(stepRow({ locked: true }));
+      expect(await outcome(delegateStep(CHAIN_ID, STEP_ID, { toUserId: DELEGATE, reason: "on leave until Monday" }, approver))).toBe("ERR-STEP-LOCKED");
+      mockApprovalStep.findOne.mockResolvedValue(stepRow({ delegatedAt: new Date() }));
+      expect(await outcome(delegateStep(CHAIN_ID, STEP_ID, { toUserId: DELEGATE, reason: "on leave until Monday" }, approver))).toBe("ERR-STEP-ALREADY-DELEGATED");
+    });
+    it("may delegate to the item's author or submitter, which an ordinary assignee may not", async () => {
+      mockApprovalStep.findOne.mockResolvedValue(stepRow({ assignedUserId: DELEGATE }));
+      expect(["ERR-STEP-NOT-ASSIGNED", "ERR-STEP-SELF-APPROVAL"]).not.toContain(
+        await outcome(delegateStep(CHAIN_ID, STEP_ID, { toUserId: OTHER, reason: "handed over by the platform administrator" }, platformAdmin)),
+      );
+      mockApprovalStep.findOne.mockResolvedValue(stepRow());
+      expect(await outcome(delegateStep(CHAIN_ID, STEP_ID, { toUserId: OTHER, reason: "on leave until Monday" }, approver))).toBe("ERR-STEP-SELF-APPROVAL");
+    });
+  });
+
+  describe("an audit review", () => {
+    const review = { id: "r-1", tenantId: TENANT, status: "PENDING", auditorUserId: DELEGATE, itemId: "doc-1", itemType: "DOCUMENT", assignedBy: OTHER };
+    beforeEach(() => {
+      mockAuditStageReview.findOne.mockResolvedValue(review);
+    });
+    it("may decide a review that is assigned to another auditor", async () => {
+      expect(await outcome(decideAuditReview("r-1", { decision: "PASS" }, platformAdmin))).not.toBe("ERR-AUDIT-NOT-ASSIGNED");
+    });
+    it("an ordinary auditor is still refused a review that is not theirs", async () => {
+      const auditor = { ...approver, permissions: [PERMISSIONS.AUDIT_STAGE_DECIDE] };
+      expect(await outcome(decideAuditReview("r-1", { decision: "PASS" }, auditor))).toBe("ERR-AUDIT-NOT-ASSIGNED");
+    });
   });
 });

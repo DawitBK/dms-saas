@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import { actsAsPlatformAdmin } from '../../shared/platformAdminActs.js';
+import { assertPurgeChecker } from '../../shared/makerChecker.js';
 import { literal, Op, QueryTypes, UniqueConstraintError, Transaction as SequelizeTransaction } from 'sequelize';
 import type { Transaction } from 'sequelize';
 import { z } from 'zod';
@@ -1266,7 +1268,7 @@ export async function listDocuments(
         as: 'steps',
         separate: true,
         order: [['stepOrder', 'ASC']],
-        include: [{ model: User, as: 'assignedUser', attributes: ['firstName', 'lastName'] }],
+        include: [{ model: User, as: 'assignedUser', attributes: ['id', 'firstName', 'lastName'] }],
       }],
     });
     for (const chain of chains) {
@@ -1598,7 +1600,7 @@ async function assertNotLockedByOther(documentId: string, user: CurrentUser) {
   const lock = await DocLock.findOne({ where: { documentId } });
   if (!lock) return;
   if (lock.expiresAt < new Date()) return; // expired lock — treat as absent
-  if (lock.lockedBy !== user.userId) {
+  if (lock.lockedBy !== user.userId && !actsAsPlatformAdmin(user)) {
     throw new AppError(
       409,
       'ERR-DOCUMENT-LOCKED',
@@ -2411,12 +2413,7 @@ export async function approvePurge(id: string, user: CurrentUser) {
   // Maker–checker (SYSTEM-DECISIONS.md D12): the person who staged the purge
   // (or trashed the document) can never be the one who approves its
   // irreversible destruction — a second authorized person must confirm.
-  if (pending.stagedById && pending.stagedById === user.userId)
-    throw new AppError(
-      403,
-      'ERR-MAKER-CHECKER',
-      'The user who staged a purge cannot approve it — a second authorized user must confirm the destruction',
-    );
+  assertPurgeChecker(pending.stagedById, user);
 
   // Real destruction: delete ciphertext + rows, de-index, issue a Certificate
   // of Destruction. Before this, approval only flipped a status and the bytes
@@ -2496,7 +2493,7 @@ export async function getDashboardStats(user: CurrentUser) {
     include: [
       { model: Department, as: 'department', attributes: ['code', 'name'] },
       { model: DocumentType, as: 'documentType', attributes: ['code', 'name'] },
-      { model: User, as: 'owner', attributes: ['firstName', 'lastName', 'email'] },
+      { model: User, as: 'owner', attributes: ['id', 'firstName', 'lastName', 'email'] },
     ],
   });
   const recentById = new Map(recentRows.map((doc) => [doc.id, doc]));

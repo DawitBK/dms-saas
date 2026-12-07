@@ -9,12 +9,15 @@ import { PageHeader } from '../../../shared/components/PageHeader';
 import { PermissionGate } from '../../../shared/components/PermissionGate';
 import { PERMISSIONS } from '../../../shared/lib/permissions';
 import { apiClient } from '../../../shared/lib/apiClient';
+import { aiUnavailableReason, useAiStatus } from '../../../shared/hooks/useAiStatus';
 
 type ChatMessage = { role: 'user' | 'assistant'; content: string };
 
 export default function AIPage() {
   const [message, setMessage] = useState('');
   const [history, setHistory] = useState<ChatMessage[]>([]);
+  const aiStatus = useAiStatus();
+  const unavailable = aiUnavailableReason(aiStatus.data, 'chat');
   const chat = useMutation({
     mutationFn: (text: string) => apiClient<{ response: string; model?: string }>('/ai/chat', { method: 'POST', body: JSON.stringify({ message: text, history }) }),
     onSuccess: (res, text) => {
@@ -27,7 +30,7 @@ export default function AIPage() {
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const text = message.trim();
-    if (!text) return;
+    if (!text || unavailable) return;
     chat.mutate(text);
   };
 
@@ -43,9 +46,10 @@ export default function AIPage() {
                 {history.length === 0 ? <div className="h-full min-h-[360px] flex flex-col items-center justify-center text-center"><Bot className="h-10 w-10 mb-3" style={{ color: 'var(--brand-600)' }} /><p className="text-sm" style={{ color: 'var(--text-muted)' }}>Try asking: Which documents had unusual access this week?</p></div> : history.map((m, i) => <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}><div className="max-w-[78%] rounded-xl px-4 py-3 text-sm whitespace-pre-wrap" style={{ background: m.role === 'user' ? 'var(--brand-600)' : 'var(--surface-raised)', color: m.role === 'user' ? '#fff' : 'var(--text-primary)' }}>{m.content}</div></div>)}
                 {chat.isPending && <div className="text-sm" style={{ color: 'var(--text-muted)' }}>Thinking...</div>}
               </div>
+              {unavailable && <p role="status" className="mt-4 rounded-lg px-3 py-2 text-xs" style={{ background: 'var(--surface-raised)', color: 'var(--text-secondary)' }}>{unavailable}</p>}
               <form onSubmit={submit} className="mt-4 flex gap-2">
-                <input value={message} onChange={(e) => setMessage(e.target.value)} className="ui-input flex-1" placeholder="Ask a compliance question" />
-                <button disabled={chat.isPending || !message.trim()} className="ui-btn ui-btn-primary"><Send className="h-4 w-4" /> Send</button>
+                <input value={message} onChange={(e) => setMessage(e.target.value)} disabled={!!unavailable} className="ui-input flex-1" placeholder="Ask a compliance question" />
+                <button disabled={!!unavailable || chat.isPending || !message.trim()} title={unavailable ?? undefined} className="ui-btn ui-btn-primary"><Send className="h-4 w-4" /> Send</button>
               </form>
             </div>
           </div>

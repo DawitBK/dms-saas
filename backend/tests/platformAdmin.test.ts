@@ -94,16 +94,18 @@ describe('query fragments', () => {
     const where: Record<string | symbol, unknown> = { tenantId: 't1', [Op.and]: [{ eventType: 'X' }] };
     await restrictAuditToVisibleActors(where, USER);
     const and = where[Op.and] as unknown[];
-    expect(and).toHaveLength(2);
+    expect(and).toHaveLength(3);
     expect(and[1]).toEqual({ [Op.or]: [{ userId: null }, { userId: { [Op.notIn]: [PA, OTHER_PA] } }] });
+    // Rows written as the platform administrator's own are marked, and stay out of sight of everyone else.
+    expect(and[2]).toEqual({ restricted: false });
   });
 
-  it('leaves an audit where-clause alone when nobody is hidden', async () => {
+  it('with nobody hidden, only the marker clause is added (marked rows stay hidden even if the account is later gone)', async () => {
     mockQuery.mockResolvedValue([]);
     invalidatePlatformAdminCache();
     const where: Record<string | symbol, unknown> = { tenantId: 't1' };
     await restrictAuditToVisibleActors(where, USER);
-    expect(Object.getOwnPropertySymbols(where)).toHaveLength(0);
+    expect(where[Op.and]).toEqual([{ restricted: false }]);
   });
 });
 

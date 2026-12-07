@@ -59,6 +59,7 @@ import { ClassificationControl } from '../../../../features/documents/Classifica
 import { AddToBundleModal } from '../../../../features/bundles/AddToBundleModal';
 import { VersionDiffModal } from '../../../../features/documents/VersionDiffModal';
 import { ApprovalChainCard } from '../../../../features/approvals/ApprovalChainCard';
+import { aiUnavailableReason, useAiStatus } from '../../../../shared/hooks/useAiStatus';
 import { PdfBlobPreview } from '../../../../shared/components/PdfBlobPreview';
 import { getApprovalChain, type ApprovalItemType } from '../../../../features/approvals/api';
 import { getLetterByDocumentId } from '../../../../features/letters/api';
@@ -626,6 +627,9 @@ function aiSummaryStatusMessage(data: AiSummaryResponse | undefined, isError: bo
 
 function AIInsightsCard({ docId }: { docId: string }) {
   const qc = useQueryClient();
+  const aiStatus = useAiStatus();
+  const summarizeOff = aiUnavailableReason(aiStatus.data, 'summarize');
+  const extractOff = aiUnavailableReason(aiStatus.data, 'extract');
   const socketConnected = useRealtimeStore((s) => s.connected);
   const summary = useQuery({
     queryKey: ['ai', 'summary', docId],
@@ -705,8 +709,8 @@ function AIInsightsCard({ docId }: { docId: string }) {
               <RefreshCw className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
             </button>
             <PermissionGate permission={PERMISSIONS.AI_USE}>
-              <button onClick={() => summarize.mutate()} disabled={summarize.isPending} className="ui-btn ui-btn-secondary !py-1.5 text-xs">Summarize</button>
-              <button onClick={() => extract.mutate()} disabled={extract.isPending} className="ui-btn ui-btn-secondary !py-1.5 text-xs">Suggest metadata</button>
+              <button onClick={() => summarize.mutate()} disabled={summarize.isPending || !!summarizeOff} title={summarizeOff ?? undefined} className="ui-btn ui-btn-secondary !py-1.5 text-xs">Summarize</button>
+              <button onClick={() => extract.mutate()} disabled={extract.isPending || !!extractOff} title={extractOff ?? undefined} className="ui-btn ui-btn-secondary !py-1.5 text-xs">Suggest metadata</button>
             </PermissionGate>
           </div>
         </div>
@@ -1271,7 +1275,10 @@ export default function DocumentDetailPage({
     | Record<string, unknown>
     | undefined;
   const isCheckedOut = !!typedDoc.checkout;
+  // A legal hold blocks everyone's changes except the platform administrator's (the server agrees: requireLegalHoldClear).
+  // `isOnHold` still labels the document; `holdBlocks` is what disables the actions.
   const isOnHold = typedDoc.isOnLegalHold;
+  const holdBlocks = isOnHold && !can(PERMISSIONS.PLATFORM_ADMIN);
   const auditList = (auditLogs as unknown[]) ?? [];
 
   // Real antivirus state for the Integrity Pulse panel (previously hardcoded
@@ -1459,7 +1466,7 @@ export default function DocumentDetailPage({
                 ) : (
                   <button
                     disabled={
-                      isOnHold ||
+                      holdBlocks ||
                       !!actions.loading ||
                       // FIX (platform audit finding 2026-08-14): this used to
                       // allow-list ['ACTIVE','DRAFT','UNDER_REVIEW','PUBLISHED']
@@ -1487,7 +1494,7 @@ export default function DocumentDetailPage({
                 {canArchiveNow && (
                   <button
                     onClick={() => actions.archive()}
-                    disabled={isOnHold || !!actions.loading}
+                    disabled={holdBlocks || !!actions.loading}
                     className="ui-btn ui-btn-secondary"
                   >
                     Archive
@@ -1496,7 +1503,7 @@ export default function DocumentDetailPage({
                 {canActivateNow && (
                   <button
                     onClick={() => actions.activate()}
-                    disabled={isOnHold || !!actions.loading}
+                    disabled={holdBlocks || !!actions.loading}
                     className="ui-btn ui-btn-secondary"
                   >
                     Activate
@@ -1512,7 +1519,7 @@ export default function DocumentDetailPage({
                 <PermissionGate permission={PERMISSIONS.DOCUMENT_UPLOAD}>
                   <button
                     onClick={() => actions.publish()}
-                    disabled={isOnHold || !!actions.loading}
+                    disabled={holdBlocks || !!actions.loading}
                     className="ui-btn ui-btn-primary"
                     title="This document type does not require approval — publish it directly"
                   >
@@ -1524,7 +1531,7 @@ export default function DocumentDetailPage({
                 <PermissionGate permission={PERMISSIONS.DOCUMENT_UPLOAD}>
                   <button
                     onClick={() => setDiscardConfirmOpen(true)}
-                    disabled={isOnHold || !!actions.loading}
+                    disabled={holdBlocks || !!actions.loading}
                     className="ui-btn ui-btn-secondary"
                   >
                     Discard
@@ -1535,7 +1542,7 @@ export default function DocumentDetailPage({
                 <PermissionGate permission={PERMISSIONS.DOCUMENT_UPLOAD}>
                   <button
                     onClick={() => setDeletePermanentlyConfirmOpen(true)}
-                    disabled={isOnHold || !!actions.loading}
+                    disabled={holdBlocks || !!actions.loading}
                     className="ui-btn ui-btn-danger"
                     title="Permanently delete this draft right now — skips Trash entirely and cannot be undone"
                   >

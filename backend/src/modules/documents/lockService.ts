@@ -8,6 +8,7 @@ import { writeAuditLog } from "../audit/audit.service.js";
 import { AUDIT_EVENTS } from "../audit/auditEvents.js";
 import { fanOut } from "../notifications/notifications.service.js";
 import { requireDocumentAccess, requireLegalHoldClear, assertNotTerminalState } from "../../shared/documentGuards.js";
+import { actsAsPlatformAdmin } from "../../shared/platformAdminActs.js";
 import { PERMISSIONS, userHasPermission } from "../../config/permissions.js";
 import { withWorkerTenantContext } from "../../shared/workerTenantContext.js";
 import { logger } from "../../core/logger.js";
@@ -53,7 +54,7 @@ export async function lockDocument(
   const existingLock = await DocLock.findOne({ where: { documentId } });
   const existingLockIsActive = existingLock && existingLock.expiresAt >= new Date();
   if (existingLockIsActive) {
-    if (existingLock.lockedBy !== user.userId) {
+    if (existingLock.lockedBy !== user.userId && !actsAsPlatformAdmin(user)) {
       throw new AppError(409, "DOCUMENT_LOCKED", "Document is already locked by another user");
     }
     // Same user - update expiry

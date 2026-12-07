@@ -371,3 +371,46 @@ describe("L13: letter body images", () => {
     expect(deepInspect(mockLetter.findOne.mock.calls[1][0].where)).toContain("Symbol(and)");
   });
 });
+
+// 2026-12-03: the platform administrator is above the letter rules (owner decision, final); every other user is held to each one.
+describe("letters: the platform administrator is above 'only the drafter' and the drafter's own approval", () => {
+  const platformAdmin = {
+    userId: "pa-1", role: "PLATFORM_ADMIN", roles: ["PLATFORM_ADMIN"], tenantId: TENANT_ID,
+    permissions: [...approverPerms, PERMISSIONS.LETTER_CREATE, PERMISSIONS.PLATFORM_ADMIN, PERMISSIONS.DOCUMENT_READ_ALL],
+  };
+  const stranger = { userId: "stranger-1", role: "DEPT_MANAGER", roles: ["DEPT_MANAGER"], tenantId: TENANT_ID, permissions: [...approverPerms, PERMISSIONS.LETTER_CREATE] };
+  const outcome = (p: Promise<unknown>) => p.then(() => null, (e: { code?: string }) => e?.code ?? "unknown error");
+
+  it("may edit, submit and recall a letter somebody else drafted; an ordinary user may not", async () => {
+    const calls: [string, (u: unknown) => Promise<unknown>][] = [
+      ["updateLetter", (u) => svc.updateLetter(LETTER_ID, { subject: "Changed" }, u as never)],
+      ["submitLetter", (u) => svc.submitLetter(LETTER_ID, {}, u as never)],
+      ["recallLetter", (u) => svc.recallLetter(LETTER_ID, { reason: "taken back by the platform administrator" }, u as never)],
+    ];
+    for (const [name, call] of calls) {
+      mockLetter.findOne.mockResolvedValue(makeLetter({ status: name === "recallLetter" ? "IN_REVIEW" : "DRAFT" }));
+      expect({ name, code: await outcome(call(stranger)) }).toEqual({ name, code: "ERR-LETTER-NOT-OWNER" });
+      mockLetter.findOne.mockResolvedValue(makeLetter({ status: name === "recallLetter" ? "IN_REVIEW" : "DRAFT" }));
+      expect({ name, code: await outcome(call(platformAdmin)) }).not.toEqual({ name, code: "ERR-LETTER-NOT-OWNER" });
+    }
+  });
+
+  it("may approve a letter it drafted itself; the drafter who is an ordinary user may not", async () => {
+    const step = { id: STEP_ID, letterId: LETTER_ID, status: "PENDING", stepType: "APPROVE", assignedUserId: "pa-1", assignedRole: null };
+    mockLetter.findOne.mockResolvedValue(makeLetter({ status: "IN_REVIEW", createdBy: "pa-1" }));
+    mockLetterApprovalStep.findOne.mockResolvedValue(step);
+    expect(await outcome(svc.decideStep(LETTER_ID, STEP_ID, { decision: "APPROVE" }, platformAdmin as never))).not.toBe("ERR-SELF-APPROVAL");
+    mockLetter.findOne.mockResolvedValue(makeLetter({ status: "IN_REVIEW", createdBy: "pa-1" }));
+    mockLetterApprovalStep.findOne.mockResolvedValue(step);
+    expect(await outcome(svc.decideStep(LETTER_ID, STEP_ID, { decision: "APPROVE" }, { ...platformAdmin, permissions: approverPerms } as never))).toBe("ERR-SELF-APPROVAL");
+  });
+
+  it("may decide a letter step that is assigned to somebody else", async () => {
+    mockLetter.findOne.mockResolvedValue(makeLetter({ status: "IN_REVIEW" }));
+    mockLetterApprovalStep.findOne.mockResolvedValue({ id: STEP_ID, letterId: LETTER_ID, status: "PENDING", stepType: "APPROVE", assignedUserId: "someone-else", assignedRole: null });
+    expect(await outcome(svc.decideStep(LETTER_ID, STEP_ID, { decision: "APPROVE" }, platformAdmin as never))).not.toBe("ERR-STEP-NOT-ASSIGNED");
+    mockLetter.findOne.mockResolvedValue(makeLetter({ status: "IN_REVIEW" }));
+    mockLetterApprovalStep.findOne.mockResolvedValue({ id: STEP_ID, letterId: LETTER_ID, status: "PENDING", stepType: "APPROVE", assignedUserId: "someone-else", assignedRole: null });
+    expect(await outcome(svc.decideStep(LETTER_ID, STEP_ID, { decision: "APPROVE" }, stranger as never))).toBe("ERR-STEP-NOT-ASSIGNED");
+  });
+});

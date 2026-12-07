@@ -17,6 +17,7 @@ import { writeAuditLog } from "../audit/audit.service.js";
 import { fanOut } from "../notifications/notifications.service.js";
 import { runInTransaction } from "../../shared/transaction.js";
 import { requireLegalHoldClear } from "../../shared/documentGuards.js";
+import { actsAsPlatformAdmin } from "../../shared/platformAdminActs.js";
 import type { ApprovalItemType } from "../../infrastructure/database/index.js";
 import type { CurrentUser } from "./stepRules.js";
 import {
@@ -37,7 +38,7 @@ export async function withdrawOwnSubmission(
   const item = await loadItem(itemType, itemId, user);
   const chain = await ApprovalChain.findOne({ where: { itemType, itemId, tenantId: user.tenantId, status: "IN_REVIEW" } });
   if (!chain) throw new AppError(409, "ERR-CHAIN-STATE-INVALID", "This item is not in review, so there is nothing to withdraw");
-  if (chain.submittedBy !== user.userId && item.ownerId !== user.userId)
+  if (chain.submittedBy !== user.userId && item.ownerId !== user.userId && !actsAsPlatformAdmin(user))
     throw new AppError(403, "ERR-NOT-ITEM-OWNER", "Only the person who filed this item can withdraw it from review");
   if (item.documentId) {
     const doc = await Document.findByPk(item.documentId);

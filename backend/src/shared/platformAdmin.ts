@@ -24,23 +24,43 @@ import { Op, QueryTypes } from "sequelize";
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 import { sequelize } from "../infrastructure/database/sequelize.js";
 import { AppError } from "../core/AppError.js";
-import { PERMISSIONS } from "../config/permissions.js";
 
 export const PLATFORM_ADMIN_ROLE = "PLATFORM_ADMIN";
 
 const TTL_MS = 15_000;
-let cache: { ids: string[]; at: number } | null = null;
+let cache: { ids: string[]; emails: Map<string, string>; at: number } | null = null;
 
-/** Every user that holds the PLATFORM_ADMIN role. user_roles/roles carry no RLS, so this is
- *  readable from any context, including the pre-tenant auth paths. */
-export async function getPlatformAdminUserIds(): Promise<string[]> {
-  if (cache && Date.now() - cache.at < TTL_MS) return cache.ids;
-  const rows = await sequelize.query<{ user_id: string }>(
-    `SELECT ur.user_id FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE r.name = :role`,
+/** Every user that holds the PLATFORM_ADMIN role. user_roles/roles carry no RLS, so the ids are
+ *  readable from any context, including the pre-tenant auth paths. The address comes from a LEFT JOIN on `users`, which a tenant-scoped
+ *  role cannot see for this account (users_hide_platform_admin); where it is not visible the reply filter simply has no address to match,
+ *  and the database is already hiding the row. */
+async function loadPlatformAdmins(): Promise<NonNullable<typeof cache>> {
+  if (cache && Date.now() - cache.at < TTL_MS) return cache;
+  const rows = await sequelize.query<{ user_id: string; email?: string | null }>(
+    `SELECT ur.user_id, lower(u.email) AS email FROM user_roles ur JOIN roles r ON r.id = ur.role_id LEFT JOIN users u ON u.id = ur.user_id WHERE r.name = :role`,
     { replacements: { role: PLATFORM_ADMIN_ROLE }, type: QueryTypes.SELECT },
   );
-  cache = { ids: rows.map((r) => r.user_id), at: Date.now() };
-  return cache.ids;
+  const emails = new Map<string, string>();
+  for (const r of rows) if (r.email) emails.set(r.user_id, r.email);
+  cache = { ids: rows.map((r) => r.user_id), emails, at: Date.now() };
+  return cache;
+}
+
+export async function getPlatformAdminUserIds(): Promise<string[]> {
+  return (await loadPlatformAdmins()).ids;
+}
+
+/** Everything that names a platform administrator other than the viewer: ids and (lower-cased) addresses, for the reply filter. */
+export async function hiddenIdentifiers(viewerUserId?: string | null): Promise<Set<string>> {
+  const { ids, emails } = await loadPlatformAdmins();
+  const out = new Set<string>();
+  for (const id of ids) {
+    if (viewerUserId && id === viewerUserId) continue;
+    out.add(id);
+    const e = emails.get(id);
+    if (e) out.add(e);
+  }
+  return out;
 }
 
 /** Call after anything that could change who holds the role (the seed script, a role sync). */
@@ -73,10 +93,8 @@ export function withoutPlatformAdminRole<T extends { name?: string | null }>(row
   return rows.filter((r) => !isPlatformAdminRoleName(r.name));
 }
 
-/** Does this request come from a platform admin? (permission, not role name) */
-export function actorIsPlatformAdmin(user: { permissions?: readonly string[] } | undefined): boolean {
-  return Boolean(user?.permissions?.includes(PERMISSIONS.PLATFORM_ADMIN));
-}
+/** Does this request come from a platform admin? (permission, not role name). Defined in platformAdminActs.ts, the one rule for every guard. */
+export { actorIsPlatformAdmin, actsAsPlatformAdmin } from "./platformAdminActs.js";
 
 export function userNotFound(): AppError {
   return new AppError(404, "ERR-USER-NOT-FOUND", "User not found");
@@ -121,19 +139,23 @@ export async function withoutHiddenIds(ids: string[], viewerUserId?: string | nu
 }
 
 /**
- * Narrow an `audit_logs` where-clause so rows produced by a hidden actor are not returned.
- * Rows written since the anonymisation (audit.service.ts) already carry no actor; this covers
- * the older, immutable rows that still do. Only a READ filter: the hash chain and its
- * verification are untouched, so the trail stays provably intact.
+ * Narrow an `audit_logs` where-clause so nothing of the platform administrator is shown to anybody else.
+ *  - Rows produced by a hidden actor (the older, immutable rows that still carry its id) are not returned.
+ *  - Rows written since the anonymisation (audit.service.ts) carry no actor but ARE marked (`restricted`): they would otherwise read as actor-less
+ *    system events, which an auditor can tell from a person's action. They are returned only to the platform administrator itself.
+ * Only a READ filter: the hash chain and its verification are untouched, so the trail stays provably intact.
  */
 export async function restrictAuditToVisibleActors<T extends Record<string | symbol, unknown>>(
   where: T,
   viewerUserId?: string | null,
 ): Promise<T> {
   const hidden = await hiddenUserIds(viewerUserId);
-  if (hidden.length === 0) return where;
-  const clause = { [Op.or]: [{ userId: null }, { userId: { [Op.notIn]: hidden } }] };
-  (where as Record<symbol, unknown>)[Op.and] = [...(((where as Record<symbol, unknown>)[Op.and] as unknown[]) ?? []), clause];
+  const viewerIsPlatformAdmin = Boolean(viewerUserId) && (await getPlatformAdminUserIds()).includes(viewerUserId as string);
+  const clauses: unknown[] = [];
+  if (hidden.length > 0) clauses.push({ [Op.or]: [{ userId: null }, { userId: { [Op.notIn]: hidden } }] });
+  if (!viewerIsPlatformAdmin) clauses.push({ restricted: false });
+  if (clauses.length === 0) return where;
+  (where as Record<symbol, unknown>)[Op.and] = [...(((where as Record<symbol, unknown>)[Op.and] as unknown[]) ?? []), ...clauses];
   return where;
 }
 
@@ -143,21 +165,60 @@ export async function restrictAuditToVisibleActors<T extends Record<string | sym
  *  any bare column holding a hidden id (creatorId, decidedBy, ...). The viewer's own account is never masked. */
 const MASKED_USER_RECORD = { id: null, firstName: 'Former', lastName: 'user', email: null };
 export async function maskHiddenUsersDeep(root: unknown, viewerUserId: string): Promise<void> {
-  const hidden = new Set(await hiddenUserIds(viewerUserId));
+  maskHiddenUsersIn(root, await hiddenIdentifiers(viewerUserId));
+}
+
+/** The synchronous half of `maskHiddenUsersDeep`, for a caller that already holds the hidden set (the response mask below). */
+export function maskHiddenUsersIn(root: unknown, hidden: ReadonlySet<string>): void {
   if (hidden.size === 0 || !root) return;
   const walk = (node: unknown, depth: number): void => {
-    if (!node || typeof node !== 'object' || depth > 6) return;
-    if (Array.isArray(node)) { for (const n of node) walk(n, depth + 1); return; }
+    if (!node || typeof node !== 'object' || depth > 12) return;
+    if (Array.isArray(node)) {
+      for (const n of node) walk(n, depth + 1);
+      return;
+    }
     const holder = node as { dataValues?: Record<string, unknown> };
     const dv = (holder.dataValues ?? node) as Record<string, unknown>;
     for (const key of Object.keys(dv)) {
       const v = dv[key];
-      if (typeof v === 'string' && hidden.has(v)) { dv[key] = null; continue; }
+      if (typeof v === 'string' && v.length <= 254 && (hidden.has(v) || hidden.has(v.toLowerCase()))) {
+        dv[key] = null;
+        continue;
+      }
       if (!v || typeof v !== 'object' || v instanceof Date) continue;
       const inner = ((v as { dataValues?: Record<string, unknown> }).dataValues ?? v) as Record<string, unknown>;
-      if (typeof inner.id === 'string' && hidden.has(inner.id) && 'firstName' in inner) dv[key] = { ...MASKED_USER_RECORD };
+      // A user record is the hidden account's when its id says so, or (for a select that left the id out) its address does.
+      const isHiddenRecord =
+        'firstName' in inner &&
+        ((typeof inner.id === 'string' && hidden.has(inner.id)) || (typeof inner.email === 'string' && hidden.has(inner.email.toLowerCase())));
+      if (isHiddenRecord) dv[key] = { ...MASKED_USER_RECORD };
       else walk(v, depth + 1);
     }
   };
   walk(root, 0);
+}
+
+/**
+ * Safety net for EVERY authenticated JSON reply (mounted once, after authentication, in api/v1/index.ts): the platform administrator's id is blanked, and a
+ * user record that is its own becomes "Former user", in whatever a module returns (a document's owner, a comment's author, a bundle's creator, a version's
+ * uploader...). Modules that mask for themselves are unaffected; the ones that never did are covered. The platform administrator sees everything unmasked
+ * (its own id is not in the hidden set for itself). The hidden set is read once per request (cached 15 s), before the handler runs; if it cannot be read the
+ * request goes on unmasked, because a database that cannot answer this cannot answer the request either.
+ */
+export function maskHiddenUsersInResponses(): RequestHandler {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const hidden = await hiddenIdentifiers(req.user?.userId);
+      if (hidden.size > 0) {
+        const original = res.json.bind(res);
+        res.json = ((body?: unknown) => {
+          maskHiddenUsersIn(body, hidden);
+          return original(body);
+        }) as typeof res.json;
+      }
+    } catch {
+      // see above: fail open on a lookup that cannot be made
+    }
+    next();
+  };
 }

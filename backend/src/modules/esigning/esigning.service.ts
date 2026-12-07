@@ -23,7 +23,7 @@
  */
 
 import { classificationLabel } from '../../shared/classifiedAccess.js';
-import { isHiddenUser, withoutHiddenIds } from '../../shared/platformAdmin.js';
+import { isHiddenUser, restrictAuditToVisibleActors, withoutHiddenIds } from '../../shared/platformAdmin.js';
 import crypto from 'node:crypto';
 import { Op, type Transaction } from 'sequelize';
 import {
@@ -2454,11 +2454,15 @@ export async function getSignatureRequestAuditTrail(requestId: string, user: Aut
   }
 
   const rows = await AuditLog.findAll({
-    where: {
-      documentId: request.documentId,
-      tenantId: user.tenantId,
-      actionDetails: { [Op.like]: `%${requestId}%` },
-    },
+    // Nothing of the platform administrator is shown to anybody else (the marked rows and any older row that still carries its id).
+    where: await restrictAuditToVisibleActors(
+      {
+        documentId: request.documentId,
+        tenantId: user.tenantId,
+        actionDetails: { [Op.like]: `%${requestId}%` },
+      },
+      user.userId,
+    ),
     order: [['sequenceNumber', 'ASC']],
     limit: 1000,
   });

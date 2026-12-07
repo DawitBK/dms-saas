@@ -30,7 +30,7 @@ import { Transaction as SequelizeTransaction, Transaction } from "sequelize";
 import { encryptAndStore, encryptStreamAndStore } from "./documentCrypto.js";
 import { nextDocumentName, ensureCanCreate, assertDocumentTypeInScope } from "./documents.service.js";
 import { scanBuffer } from "../../infrastructure/antivirus/clamscan.js";
-import { validateUploadedFile as validateMimeAndExtension } from "./mimeValidation.js";
+import { validateUploadedFile as validateMimeAndExtension, assertExtensionAllowed } from "./mimeValidation.js";
 import { checkStorageQuota, reserveStorageQuota } from "./quotaService.js";
 import { writeIndexSidecar } from "./indexSidecar.js";
 import { writeAuditLog } from "../audit/audit.service.js";
@@ -172,11 +172,84 @@ export async function cleanupExpiredTusUploads(): Promise<{ removedCount: number
 // stream arbitrary bytes into storage/tus-uploads, and the tenant-quota check only ran after the last byte.
 const TUS_MAX_UPLOAD_BYTES = 500 * 1024 * 1024;
 
+/** The signed-in user. @tus/server hands hooks a web-standard Request wrapper; the Express request that `authenticate` decorated is inside it. */
+function tusRequestUser(req: any): CurrentUser | undefined {
+  const nodeReq = req?.runtime?.node?.req ?? req?.node?.req ?? req;
+  return nodeReq?.user as CurrentUser | undefined;
+}
+
+/** Metadata keys the SERVER writes when an upload is created. Anything a client sends under these names is overwritten. */
+const OWNER_USER_KEY = "x-owner-user";
+const OWNER_TENANT_KEY = "x-owner-tenant";
+
+/** tus carries a plain `{ status_code, body }` for an error; this is the platform's usual JSON error envelope in that shape. */
+function tusError(statusCode: number, code: string, message: string, details?: unknown) {
+  return { status_code: statusCode, body: JSON.stringify({ error: { code, message, ...(details ? { details } : {}) } }) };
+}
+
 const tusServer = new TusServer({
   path: "/api/v1/documents/upload/tus",
   maxSize: TUS_MAX_UPLOAD_BYTES,
   datastore: tusDataStore,
   namingFunction: (_req) => crypto.randomUUID(),
+  // An upload belongs to the person who began it. tus identifies an upload by its id alone, so without this any signed-in user (of ANY tenant) who
+  // learned an id could read its progress, download the partial bytes (GET), add bytes, finish it under their OWN identity, or delete it.
+  // Applies to every request that names an upload; creating one (POST) names an id that does not exist yet, so it passes straight through.
+  // The answer is 404, never 403: another person's upload must not be distinguishable from one that does not exist.
+  onIncomingRequest: async (req: any, uploadId: string): Promise<void> => {
+    if (!uploadId) return;
+    const user = tusRequestUser(req);
+    if (!user) throw tusError(401, "ERR-UNAUTHORIZED", "Authentication required");
+    let upload: Upload;
+    try {
+      upload = await tusDataStore.getUpload(uploadId);
+    } catch {
+      return; // no such upload: tus answers 404/410 itself
+    }
+    const ownerUser = upload.metadata?.[OWNER_USER_KEY];
+    const ownerTenant = upload.metadata?.[OWNER_TENANT_KEY];
+    if (ownerUser !== user.userId || ownerTenant !== user.tenantId) {
+      throw { status_code: 404, body: "Upload not found\n" };
+    }
+  },
+  // Everything that can be known before the first byte is checked before the first byte: a 400 MB upload to a department that does not exist,
+  // a forbidden file type, a bad classification or a missing permission used to be accepted, sent in full, and only then refused (as a 500).
+  onUploadCreate: async (req: any, upload: Upload) => {
+    const user = tusRequestUser(req);
+    if (!user) throw tusError(401, "ERR-UNAUTHORIZED", "Authentication required");
+
+    const raw: Record<string, string> = {};
+    for (const [key, value] of Object.entries(upload.metadata ?? {})) {
+      if (typeof value === "string") raw[key] = value;
+    }
+    delete raw[OWNER_USER_KEY];
+    delete raw[OWNER_TENANT_KEY];
+
+    const parsed = tusMetadataSchema.safeParse(raw);
+    if (!parsed.success) {
+      throw tusError(400, "ERR-VALIDATION", "Upload details are not valid", parsed.error.flatten().fieldErrors);
+    }
+    const data = parsed.data;
+    try {
+      assertExtensionAllowed(data.filename);
+      const { department, documentType } = await resolveTusTargets(user, data);
+      assertDocumentTypeInScope(documentType, department, user as Parameters<typeof assertDocumentTypeInScope>[2]);
+      await ensureCanCreate(user, department.id);
+      // Cheap early exit on the declared size; the atomic reservation still happens when the file is complete.
+      if (upload.size) await checkStorageQuota(user.tenantId, upload.size);
+    } catch (err) {
+      if (err instanceof AppError) throw tusError(err.statusCode, err.code, err.message, err.details);
+      throw err;
+    }
+    return { metadata: { ...raw, [OWNER_USER_KEY]: user.userId, [OWNER_TENANT_KEY]: user.tenantId } };
+  },
+  // A rule broken when the file is complete (quota, a virus, an unreadable type) is an AppError. Without this mapping tus answers every one of them
+  // with 500; with it the client gets the status and code the buffered upload would have given.
+  onResponseError: (_req: any, err: any) => {
+    if (err instanceof AppError) return tusError(err.statusCode, err.code, err.message, err.details);
+    if (err instanceof z.ZodError) return tusError(400, "ERR-VALIDATION", "Upload details are not valid", err.flatten().fieldErrors);
+    return undefined;
+  },
   onUploadFinish: async (req: any, upload: Upload): Promise<any> => {
     // @tus/server hands hooks a web-standard Request wrapper (srvx), NOT the
     // Express request the authenticate middleware decorated — the node req
@@ -241,6 +314,59 @@ async function readFilePrefix(filePath: string, maxBytes: number): Promise<Buffe
   }
 }
 
+/**
+ * Resolve the department, document type, retention class and folder a tus upload names, inside the caller's tenant (see the long comment on the
+ * tenant setting in the block this was cut from). Used twice: when the upload STARTS, so a wrong value is refused before any bytes are sent, and again
+ * when the file is complete, because the world can change in between (a department removed, a role changed).
+ */
+async function resolveTusTargets(user: CurrentUser, data: z.infer<typeof tusMetadataSchema>) {
+  return sequelize.transaction(async (tx) => {
+      await sequelize.query(`SET LOCAL app.current_tenant = :tenantId`, {
+        transaction: tx,
+        replacements: { tenantId: user.tenantId },
+      });
+      const [dept, docType] = await Promise.all([
+        data.departmentId
+          ? Department.findOne({ where: { id: data.departmentId, tenantId: user.tenantId }, transaction: tx })
+          : Department.findOne({ where: { code: data.departmentCode!.toUpperCase(), tenantId: user.tenantId }, transaction: tx }),
+        DocumentType.findOne({ where: { code: data.documentTypeCode.toUpperCase(), tenantId: user.tenantId }, transaction: tx }),
+      ]);
+      // Both checks stay INSIDE this transaction so the diagnostic in
+      // departmentCodeNotRegistered (which lists the tenant's real codes)
+      // also runs with the GUC set -- otherwise it would report an empty
+      // department list and point at entirely the wrong cause.
+      if (!dept) {
+        if (data.departmentId) {
+          throw new AppError(422, "ERR-DEPT-INVALID", "Selected department was not found in your organization");
+        }
+        throw await departmentCodeNotRegistered(data.departmentCode, user, {
+          route: "POST /documents (tus resumable)",
+          lookedUpAs: data.departmentCode!.toUpperCase(),
+        });
+      }
+      if (!docType) throw new AppError(422, "ERR-DOCTYPE-INVALID", "Document type code is not registered in your tenant");
+      // The buffered upload rejects an unknown retention class (ERR-RETENTION-INVALID); this path accepted any string.
+      const retention = await RetentionPolicy.findOne({ where: { code: data.retentionClass }, transaction: tx });
+      if (!retention) throw new AppError(422, "ERR-RETENTION-INVALID", "Retention class is not registered");
+      // The chosen folder was accepted by the metadata schema and then ignored, so a large file picked into a
+      // folder landed unfiled. Same checks as the buffered upload: a real active folder of this tenant, in the
+      // document's own department.
+      let resolvedFolderId: string | null = null;
+      if (data.folderPath) {
+        const folder = await FolderNode.findOne({
+          where: { path: data.folderPath, tenantId: user.tenantId, isActive: true },
+          transaction: tx,
+        });
+        if (!folder) throw new AppError(422, "ERR-FOLDER-INVALID", "Selected folder path is not valid for this tenant");
+        if (folder.departmentId && folder.departmentId !== dept.id) {
+          throw new AppError(422, "ERR-FOLDER-DEPARTMENT-MISMATCH", "Folder belongs to a different department than the document");
+        }
+        resolvedFolderId = folder.id;
+      }
+      return { department: dept, documentType: docType, folderId: resolvedFolderId };
+  });
+}
+
 async function processTusUpload(
   user: CurrentUser,
   upload: Upload,
@@ -292,51 +418,7 @@ async function processTusUpload(
     // into the SERIALIZABLE write transaction below: that one deliberately
     // opens only after AV scanning and encryption, so widening it would hold
     // a pooled connection for the whole scan of a very large file.
-    const { department, documentType, folderId } = await sequelize.transaction(async (tx) => {
-      await sequelize.query(`SET LOCAL app.current_tenant = :tenantId`, {
-        transaction: tx,
-        replacements: { tenantId: user.tenantId },
-      });
-      const [dept, docType] = await Promise.all([
-        data.departmentId
-          ? Department.findOne({ where: { id: data.departmentId, tenantId: user.tenantId }, transaction: tx })
-          : Department.findOne({ where: { code: data.departmentCode!.toUpperCase(), tenantId: user.tenantId }, transaction: tx }),
-        DocumentType.findOne({ where: { code: data.documentTypeCode.toUpperCase(), tenantId: user.tenantId }, transaction: tx }),
-      ]);
-      // Both checks stay INSIDE this transaction so the diagnostic in
-      // departmentCodeNotRegistered (which lists the tenant's real codes)
-      // also runs with the GUC set -- otherwise it would report an empty
-      // department list and point at entirely the wrong cause.
-      if (!dept) {
-        if (data.departmentId) {
-          throw new AppError(422, "ERR-DEPT-INVALID", "Selected department was not found in your organization");
-        }
-        throw await departmentCodeNotRegistered(data.departmentCode, user, {
-          route: "POST /documents (tus resumable)",
-          lookedUpAs: data.departmentCode!.toUpperCase(),
-        });
-      }
-      if (!docType) throw new AppError(422, "ERR-DOCTYPE-INVALID", "Document type code is not registered in your tenant");
-      // The buffered upload rejects an unknown retention class (ERR-RETENTION-INVALID); this path accepted any string.
-      const retention = await RetentionPolicy.findOne({ where: { code: data.retentionClass }, transaction: tx });
-      if (!retention) throw new AppError(422, "ERR-RETENTION-INVALID", "Retention class is not registered");
-      // The chosen folder was accepted by the metadata schema and then ignored, so a large file picked into a
-      // folder landed unfiled. Same checks as the buffered upload: a real active folder of this tenant, in the
-      // document's own department.
-      let resolvedFolderId: string | null = null;
-      if (data.folderPath) {
-        const folder = await FolderNode.findOne({
-          where: { path: data.folderPath, tenantId: user.tenantId, isActive: true },
-          transaction: tx,
-        });
-        if (!folder) throw new AppError(422, "ERR-FOLDER-INVALID", "Selected folder path is not valid for this tenant");
-        if (folder.departmentId && folder.departmentId !== dept.id) {
-          throw new AppError(422, "ERR-FOLDER-DEPARTMENT-MISMATCH", "Folder belongs to a different department than the document");
-        }
-        resolvedFolderId = folder.id;
-      }
-      return { department: dept, documentType: docType, folderId: resolvedFolderId };
-    });
+    const { department, documentType, folderId } = await resolveTusTargets(user, data);
 
     // Same document-type scope rule as the buffered upload (see assertDocumentTypeInScope).
     assertDocumentTypeInScope(documentType, department, user as Parameters<typeof assertDocumentTypeInScope>[2]);

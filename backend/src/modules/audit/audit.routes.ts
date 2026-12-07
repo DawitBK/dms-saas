@@ -1,5 +1,6 @@
 // SPRINT-2/5: switch route protection to permission middleware and keep audit immutability hardening aligned.
 import { restrictAuditToVisibleActors } from '../../shared/platformAdmin.js';
+import { actorIsPlatformAdmin } from '../../shared/platformAdminActs.js';
 import { Router } from 'express';
 import { Op } from 'sequelize';
 import { asyncHandler } from '../../shared/asyncHandler.js';
@@ -77,15 +78,24 @@ auditRoutes.get(
     // costing a full-table scan per call to a caller who only holds
     // AUDIT_READ for their own tenant.
     const result = await verifyAuditChain(undefined, req.user!.tenantId);
+    // The walk covers every row. Everyone but the platform administrator is told how many entries THEY can see, never a total that includes rows hidden
+    // from them (it would not match what the list shows).
+    let totalVerified = result.totalVerified;
+    let message = result.message;
+    if (!actorIsPlatformAdmin(req.user)) {
+      const where = await restrictAuditToVisibleActors<Record<string, unknown>>({ tenantId: req.user!.tenantId }, req.user!.userId);
+      totalVerified = await AuditLog.count({ where });
+      message = message.replace(/Verified \d+ audit entries/, `Verified ${totalVerified} audit entries`);
+    }
     res.json({
       valid: result.valid,
       brokenAtSequence: result.brokenAt?.toString() ?? null,
-      message: result.message,
+      message,
       // Every break found, not just the first — so an operator can baseline
       // known-historical damage and still detect anything new after it (see
       // verifyAuditChain's comment).
       breaks: result.breaks,
-      totalVerified: result.totalVerified,
+      totalVerified,
       acknowledgedBreaks: result.acknowledgedBreaks,
     });
   }),

@@ -56,6 +56,7 @@ import { InstallAppButton } from './InstallAppButton';
 import { TenantSwitcher } from './TenantSwitcher';
 import { cn } from '../lib/cn';
 import { apiClient } from '../lib/apiClient';
+import { signOut } from '../lib/signOut';
 
 type NavItem = {
   name: string;
@@ -508,7 +509,6 @@ export function Sidebar() {
     email,
     firstName,
     lastName,
-    clearSession,
     hydrated,
     accessToken,
   } = useAuthStore();
@@ -675,7 +675,7 @@ export function Sidebar() {
   if (!hydrated || isAuthPage) return null;
 
   const onSignOut = () => {
-    clearSession();
+    signOut();
     router.push('/login');
   };
 
