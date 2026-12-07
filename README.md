@@ -226,4 +226,4 @@ expand/contract migrations, feature flags, and what counts as a breaking change.
 
 ## License
 
-Proprietary — Example Corp Operations. All rights reserved.
+MIT, see [LICENSE](LICENSE). Anyone may use, copy, modify and distribute this code, including commercially, as long as the copyright and licence notice stay with it; the software is provided without warranty. The services it runs beside (for example the object store and the virus scanner) are separate programmes with their own licences.
