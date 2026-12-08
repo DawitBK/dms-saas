@@ -21,9 +21,11 @@
     "e2e:report": "playwright show-report"
   },
   "overrides": {
-    "ws": "^8.23.1"
+    "ws": "^8.23.1",
+    "unzipper": "^0.12.5"
   },
   "devDependencies": {
+    "exceljs": "^4.4.0",
     "@playwright/test": "^1.62.1",
     "concurrently": "^8.2.2",
     "jsdom": "^30.0.1",
