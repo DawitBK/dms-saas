@@ -24,6 +24,7 @@
 import '../src/config/env.js';
 import { Client } from 'pg';
 import { config } from '../src/config/env.js';
+import { beginDestructive, GuardRefusal, targetFromConfig } from './lib/destructiveGuard.js';
 
 function requireTerminal(): void {
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
@@ -133,11 +134,26 @@ async function setPassword(c: Client) {
   console.log('\n  Vault password saved (only its hash is stored). Keep the password somewhere only you can reach: it cannot be recovered.\n');
 }
 
+/**
+ * `sql` and `forget` can destroy data or the only way to open the vault. They are already owner-only and interactive; in production they also go through the shared
+ * destructive-operation guard (scripts/lib/destructiveGuard.ts): I_UNDERSTAND_THIS_DESTROYS=<database name> and a verified pg_dump newer than 24 hours (or --dump-first).
+ */
+async function guardProduction(script: string, what: string) {
+  return beginDestructive({
+    script,
+    what,
+    connection: targetFromConfig(config),
+    implicitExecute: true,
+    productionOnly: true,
+  });
+}
+
 async function runSql(c: Client, sql: string) {
   if (!sql) {
     console.error('\n  Usage: platform-vault.ts sql "<one SQL statement>"\n');
     process.exit(2);
   }
+  const guard = await guardProduction('platform-vault-sql', 'runs one arbitrary SQL statement as the database owner');
   const pw = await askHidden('  Vault password: ');
   const ok = (await c.query(`SELECT platform_vault_unlock($1, 5) AS ok`, [pw])).rows[0].ok;
   if (!ok) {
@@ -151,6 +167,7 @@ async function runSql(c: Client, sql: string) {
   } finally {
     await c.query(`SELECT platform_vault_lock()`);
   }
+  await guard.finish();
 }
 
 async function resetLockout(c: Client) {
@@ -166,9 +183,11 @@ async function forget(c: Client) {
   console.log('  and the protected account stays protected (it simply cannot be changed). Only do this if the password is lost.');
   const confirm = await askVisible('  Type FORGET to continue: ');
   if (confirm !== 'FORGET') { console.log('  Cancelled.'); return; }
+  const guard = await guardProduction('platform-vault-forget', 'deletes the stored vault password hash (nobody can open the vault until `set` is run again)');
   await c.query(`DELETE FROM platform_vault WHERE id = 1`);
   await c.query(`SELECT setval('platform_vault_failures', 1, false)`);
   await c.query(`INSERT INTO platform_vault_log (event) VALUES ('reset')`);
+  await guard.finish();
   console.log('\n  Cleared. Run `set` now.\n');
 }
 
@@ -191,4 +210,8 @@ async function main() {
   }
 }
 
-main().catch((e) => { console.error(e instanceof Error ? e.message : e); process.exit(1); });
+main().catch((e) => {
+  if (e instanceof GuardRefusal) { console.error(`\n  ${e.message}\n`); process.exit(e.exitCode); }
+  console.error(e instanceof Error ? e.message : e);
+  process.exit(1);
+});

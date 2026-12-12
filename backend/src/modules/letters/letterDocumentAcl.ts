@@ -16,7 +16,7 @@
 // `syncLetterDocumentAcl` re-applies the rule to every backing document of an existing letter; it runs
 // when the classification changes and whenever the participant set changes (submit, reassign, signing).
 
-import { Op, type Transaction } from 'sequelize';
+import { Op, QueryTypes, type Transaction } from 'sequelize';
 import {
   AclEntry,
   Document,
@@ -24,6 +24,7 @@ import {
   LetterApprovalStep,
   LetterAttachment,
   UserDepartment,
+  sequelize,
 } from '../../infrastructure/database/index.js';
 import { resolveRoleUserIds } from '../../shared/assignmentAdvisory.js';
 import { grantDefaultDocumentAcl } from '../documents/documents.service.js';
@@ -53,9 +54,19 @@ type ParticipantSource = {
   assignedSignatoryRole?: string | null;
 };
 
+/** Internal people who have been sent a copy (CC) of the letter: it has been dispatched, so they are on it and may read it. */
+export async function copiedUserIdsOfLetter(letterId: string, tx?: Transaction): Promise<string[]> {
+  const rows = await sequelize.query<{ user_id: string }>(
+    'SELECT user_id FROM letter_cc_recipients WHERE letter_id = :letterId AND user_id IS NOT NULL AND notified_at IS NOT NULL',
+    { replacements: { letterId }, type: QueryTypes.SELECT, transaction: tx },
+  );
+  return (rows ?? []).map((r) => r.user_id);
+}
+
 /** Everyone who is on the letter and therefore may read its documents. */
 export async function collectLetterParticipantIds(letter: ParticipantSource, tx?: Transaction): Promise<string[]> {
   const ids = new Set<string>([letter.createdBy]);
+  for (const id of await copiedUserIdsOfLetter(letter.id, tx)) ids.add(id);
   for (const id of [letter.assignedToUserId, letter.signatoryUserId, letter.assignedSignatoryUserId]) {
     if (id) ids.add(id);
   }
@@ -135,6 +146,26 @@ export async function grantLetterDocumentAcl(
     const readers = (args.participantIds ?? []).filter((id) => id !== args.ownerId);
     await grantDeliberateReads(args.tenantId, [args.documentId], readers, args.ownerId, tx);
   }
+}
+
+/**
+ * Give people who were sent a copy (CC) a read grant on the documents that go out with the letter: the letter of record, its cover sheet, the
+ * scanned original and the enclosures. Never the signable drafts or voided drafts, which are working papers. Deliberate per-user grants
+ * (origin PARTICIPANT_ORIGIN), so they are honoured outside the letter's department and withdrawn by the same sync as any participant's.
+ */
+export async function grantLetterCopyReaders(
+  letter: Pick<Letter, 'id' | 'tenantId' | 'createdBy' | 'documentId' | 'attachmentDocumentId' | 'coverSheetDocumentId'>,
+  userIds: string[],
+  tx?: Transaction,
+): Promise<void> {
+  if (userIds.length === 0) return;
+  const documentIds = new Set<string>();
+  for (const id of [letter.documentId, letter.attachmentDocumentId, letter.coverSheetDocumentId]) if (id) documentIds.add(id);
+  const attachments = await LetterAttachment.findAll({ where: { letterId: letter.id }, attributes: ['documentId'], transaction: tx });
+  for (const a of attachments ?? []) documentIds.add(a.documentId);
+  if (documentIds.size === 0) return;
+  await grantDeliberateReads(letter.tenantId, [...documentIds], userIds, letter.createdBy, tx);
+  await invalidateAfter(tx, letter.tenantId, [...documentIds]);
 }
 
 /** Every document that belongs to the letter (current, staged, attachments, cover sheet, signed or voided drafts). */

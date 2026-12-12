@@ -62,6 +62,24 @@ export const DMS_LIMITS = {
   legalHoldExpectedDuration: 255,
   legalHoldClosureRef: 100,
   legalHoldReleaseReason: 1000,
+  caseReference: 60,
+  caseTitle: 255,
+  caseDescription: 4000,
+  caseClosureNote: 2000,
+  ccName: 255,
+  ccEmail: 255,
+  ccOrganization: 255,
+  /** Out-of-office reason (user_absences.reason). */
+  absenceReason: 500,
+  distributionListName: 120,
+  distributionListDescription: 500,
+  /** Mailbox and watched-folder intake (intake_sources / intakeConfig.ts INTAKE_LIMITS). */
+  intakeSourceName: 120,
+  intakeFolderName: 200,
+  intakeHost: 255,
+  intakeMailUser: 255,
+  intakePasswordEnv: 100,
+  intakeMailFolder: 200,
 } as const;
 
 export type DmsLimitKey = keyof typeof DMS_LIMITS;

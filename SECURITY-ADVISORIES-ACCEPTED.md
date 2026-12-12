@@ -10,6 +10,8 @@ Re-run `npm audit --omit=dev` in `DMS/`, `SSO/backend`, `GMS/backend` and `GMS/f
 | `braces` / `micromatch` / `http-proxy-middleware` (SSO backend, the GMS gateway) | high | Stack exhaustion on deeply nested glob patterns. No fixed release. | The patterns are fixed strings in our own configuration; no user input reaches them. |
 | `braces` / `chokidar` / `tailwindcss` / `fast-glob` (GMS frontend) | high | Same `braces` advisory, reached through the build tooling. | Build-time only; nothing from a visitor is matched. |
 
+**Next is pinned exactly (2026-12-09).** `frontend/package.json` holds `next` and `eslint-config-next` as the exact version `16.4.6` (it was `^16.3.4`, so a fresh install could have landed anywhere in 16.x, and `eslint-config-next` was still resolving to 16.4.0). `tools/check-next-pinned.mjs` (`npm run check:next-pin`, also the first step of `npm run audit:gate`, run by CI) fails on a range, on the two packages differing, on a version below the floor in that file, or on a lockfile that does not hold the pinned version. To move to a newer patched release: change both exact versions, `npm install` at the repository root, build (`build` and `build:mirror`), raise the floor.
+
 Fixed on 2026-11-29: `next` (16.4.0 to 16.4.6, in all three frontends), `fast-xml-parser`, `node-forge`, and `zod` (SSO and DMS moved from 3 to 4.6.7; DMS keeps zod 3's behaviour for ids with `z.string().guid()`, because zod 4's `uuid()` also rejects well-formed ids that are not RFC versions, such as the seeded legacy workflow definition `00000000-0000-0000-0000-000000000001`).
 
 Fixed on 2026-10-10: `next` (critical) in all three frontends, `axios`, `compression`, `moment`, `sharp`, `undici`, `nodemailer` (GMS moved from 9 to 10).

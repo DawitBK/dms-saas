@@ -925,6 +925,8 @@ const PREF_SUPPRESSIBLE: Record<string, string> = {
   // different type (APPROVAL.SLA_BREACH/WORKFLOW.SLA_BREACH) and stay out of
   // this map entirely, same as before.
   "NOTIFICATION.FANOUT": "emailOnWorkflow",
+  // The once-a-day summary has its own switch (Settings > Notifications), apart from the per-event reminders above.
+  "DIGEST.DAILY": "dailyDigest",
   // Informational notice to the document owner — the hold itself is enforced
   // server-side either way, so opting out loses nothing compliance-wise.
   "LEGALHOLD.DOCUMENT_HELD": "emailOnLegalHold",

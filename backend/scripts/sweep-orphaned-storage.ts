@@ -27,8 +27,12 @@
 //      --fix flag.
 //
 // Usage:
-//   npm run sweep:orphaned-storage                       # report only
-//   npm run sweep:orphaned-storage -- --fix               # delete orphans
+//   npm run sweep:orphaned-storage                       # report only (the default)
+//   npm run sweep:orphaned-storage -- --execute           # delete orphans (--fix is the old name for the same thing)
+//
+// The shared destructive-operation guard (scripts/lib/destructiveGuard.ts) applies to --execute: in mirror/production it needs
+// I_UNDERSTAND_THIS_DESTROYS=<database name>, a verified pg_dump AND a snapshot of the document files, both newer than 24 hours
+// (or --dump-first, which takes them), and it refuses when the database references no file at all while the store holds some.
 //   npm run sweep:orphaned-storage -- --max-age-hours=48   # override threshold
 //
 // The age threshold can also be set via env var ORPHAN_SWEEP_MAX_AGE_HOURS.
@@ -40,12 +44,16 @@ import { config } from '../src/config/env.js';
 import { logger } from '../src/core/logger.js';
 import { getStorageAdapter } from '../src/infrastructure/storage/StorageAdapter.js';
 import { minioClient } from '../src/infrastructure/storage/minio.js';
+import { argvWithExecuteAliases, beginDestructive, GuardRefusal, targetFromConfig } from './lib/destructiveGuard.js';
 
 const ENC_SUFFIX = '.enc';
 
 // Mirrors LOCAL_BASE in StorageAdapter.ts — must stay in sync with it since
 // there is no shared export for the base directory.
-const LOCAL_BASE = path.resolve(process.cwd(), 'storage', 'dms-documents');
+// STORAGE_LOCAL_PATH wins, exactly as it does in StorageAdapter.ts (this used to ignore it and scan the wrong folder).
+const LOCAL_BASE = config.STORAGE_LOCAL_PATH
+  ? path.resolve(config.STORAGE_LOCAL_PATH)
+  : path.resolve(process.cwd(), 'storage', 'dms-documents');
 
 interface StorageObject {
   /** storageKey with the .enc suffix stripped, forward-slash separated */
@@ -175,9 +183,9 @@ function formatBytes(bytes: number): string {
   return `${value.toFixed(2)} ${units[unitIndex]}`;
 }
 
-async function sweepOrphanedStorage(fix: boolean, maxAgeHours: number): Promise<void> {
+async function sweepOrphanedStorage(wantsExecute: boolean, maxAgeHours: number, argv: string[]): Promise<void> {
   console.log('\n=== Orphaned Storage Sweep ===\n');
-  console.log(`Mode:            ${fix ? 'FIX (will delete)' : 'REPORT ONLY'}`);
+  console.log(`Mode:            ${wantsExecute ? 'EXECUTE (will delete, after the guard)' : 'REPORT ONLY (the default)'}`);
   console.log(`Age threshold:   ${maxAgeHours}h (objects newer than this are skipped)\n`);
 
   const { driver, totalObjects, totalReferencedKeys, candidates } = await findOrphans(maxAgeHours);
@@ -191,6 +199,22 @@ async function sweepOrphanedStorage(fix: boolean, maxAgeHours: number): Promise<
     console.log('✓ No orphaned storage objects found.');
     return;
   }
+
+  // A database that references no file while the store holds some is the wrong database (or an unreadable one), and every file would look orphaned.
+  if (wantsExecute && totalReferencedKeys === 0 && totalObjects > 0) {
+    throw new GuardRefusal(`Refusing: the database references no document file at all while the store holds ${totalObjects}. Every file would be deleted as an orphan. This is the wrong database or the wrong store. Nothing was changed.`);
+  }
+
+  const guard = await beginDestructive({
+    script: 'sweep-orphaned-storage',
+    what: 'deletes encrypted document files that no document version references',
+    connection: targetFromConfig(config),
+    deletesFiles: true,
+    storageRoot: driver === 'local' ? LOCAL_BASE : null,
+    willDie: [{ label: `document files (${formatBytes(candidates.reduce((n, c) => n + c.sizeBytes, 0))})`, count: candidates.length }],
+    argv,
+  });
+  const fix = guard.execute;
 
   let totalOrphanBytes = 0;
   for (const candidate of candidates) {
@@ -214,10 +238,11 @@ async function sweepOrphanedStorage(fix: boolean, maxAgeHours: number): Promise<
   console.log(`\nTotal orphaned bytes: ${totalOrphanBytes} (${formatBytes(totalOrphanBytes)})`);
 
   if (!fix) {
-    console.log('\nTo delete these objects, run with --fix:');
-    console.log('  npm run sweep:orphaned-storage -- --fix');
+    console.log('\nTo delete these objects, run with --execute:');
+    console.log('  npm run sweep:orphaned-storage -- --execute');
   } else {
     console.log('\n✓ Fix complete: orphaned objects removed.');
+    await guard.finish();
   }
 }
 
@@ -238,8 +263,7 @@ function parseMaxAgeHours(args: string[]): number {
 }
 
 async function main() {
-  const args = process.argv.slice(2);
-  const fix = args.includes('--fix');
+  const args = argvWithExecuteAliases(process.argv.slice(2));
   const maxAgeHours = parseMaxAgeHours(args);
 
   try {
@@ -250,11 +274,16 @@ async function main() {
     // scripts must call it themselves before issuing any ORM queries.
     initModels();
 
-    await sweepOrphanedStorage(fix, maxAgeHours);
+    await sweepOrphanedStorage(args.includes('--execute'), maxAgeHours, args);
 
     await sequelize.close();
     process.exit(0);
   } catch (error) {
+    if (error instanceof GuardRefusal) {
+      console.error(`\n  ${error.message}\n`);
+      await sequelize.close().catch(() => undefined);
+      process.exit(error.exitCode);
+    }
     logger.error({ error }, 'Orphaned storage sweep failed');
     await sequelize.close();
     process.exit(1);

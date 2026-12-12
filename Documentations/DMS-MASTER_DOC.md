@@ -1950,7 +1950,7 @@ One `*.service.ts` per module (or several for larger modules — e.g. `documents
 
 ### 34.6 Scripts (`backend/scripts/`, operational — distinct from `test-scripts/`, verification)
 
-Schema/data: `migrate.ts`, `check-migration-safety.ts`, `seed-reference-data.ts` (production-safe), `seed-core.ts` (demo data despite the name), `seed-reset.ts`, `backfill-plaintext-hash.ts`, `backfill-approval-participant-acl.ts`, `backfill-pades-signed-copies.ts`. Storage/crypto: `reconcile-storage-usage.ts`, `sweep-orphaned-storage.ts`, `find-orphaned-folders.ts`, `generate-rsa-keys.js`, `generate-esign-cert.js`, `rewrap-deks.ts`, `rewrap-ca-keypair.ts`, `dr-decrypt-version.ts`. Backup/ops: `db-backup.ts`, `storage-backup.ts`, `register-backup-task.ps1`, `run-with-env.cjs`, `verify-prod-env.ts`, `free-dev-port.cjs`, `rasterize-letterhead.mjs`.
+Schema/data: `migrate.ts`, `check-migration-safety.ts`, `seed-reference-data.ts` (production-safe), `seed-core.ts` (demo data despite the name), `wipe-all-tables-and-storage.ts` (was `seed-reset.ts`), `backfill-plaintext-hash.ts`, `backfill-approval-participant-acl.ts`, `backfill-pades-signed-copies.ts`. Storage/crypto: `reconcile-storage-usage.ts`, `sweep-orphaned-storage.ts`, `find-orphaned-folders.ts`, `generate-rsa-keys.js`, `generate-esign-cert.js`, `rewrap-deks.ts`, `rewrap-ca-keypair.ts`, `dr-decrypt-version.ts`. Backup/ops: `db-backup.ts`, `storage-backup.ts`, `register-backup-task.ps1`, `run-with-env.cjs`, `verify-prod-env.ts`, `free-dev-port.cjs`, `rasterize-letterhead.mjs`.
 
 ### 34.7 Test-scripts (verification, `backend/test-scripts/`)
 

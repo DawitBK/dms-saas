@@ -71,6 +71,22 @@ const RULES: Array<[string, string, RegExp]> = [
   ["legalHoldExpectedDuration", "legal-hold/legal-hold.service.ts", /expectedDuration: (\d+),/],
   ["legalHoldClosureRef", "legal-hold/legal-hold.service.ts", /releaseClosureRef: (\d+),/],
   ["legalHoldReleaseReason", "legal-hold/legal-hold.service.ts", /releaseReason: (\d+),/],
+  ["caseReference", "cases/cases.service.ts", /reference: (\d+),/],
+  ["caseTitle", "cases/cases.service.ts", /^\s*title: (\d+),/m],
+  ["caseDescription", "cases/cases.service.ts", /description: (\d+),/],
+  ["caseClosureNote", "cases/cases.service.ts", /closureNote: (\d+),/],
+  ["ccName", "letters/letterCcFormat.ts", /ccName: (\d+),/],
+  ["ccEmail", "letters/letterCcFormat.ts", /ccEmail: (\d+),/],
+  ["ccOrganization", "letters/letterCcFormat.ts", /ccOrganization: (\d+),/],
+  ["absenceReason", "absences/absences.service.ts", /ABSENCE_LIMITS = \{ reason: (\d+) \}/],
+  ["distributionListName", "letters/letterCcFormat.ts", /listName: (\d+),/],
+  ["distributionListDescription", "letters/letterCcFormat.ts", /listDescription: (\d+),/],
+  ["intakeSourceName", "intake/intakeConfig.ts", /sourceName: (\d+),/],
+  ["intakeFolderName", "intake/intakeConfig.ts", /folderName: (\d+),/],
+  ["intakeHost", "intake/intakeConfig.ts", /^\s*host: (\d+),/m],
+  ["intakeMailUser", "intake/intakeConfig.ts", /mailUser: (\d+),/],
+  ["intakePasswordEnv", "intake/intakeConfig.ts", /passwordEnv: (\d+),/],
+  ["intakeMailFolder", "intake/intakeConfig.ts", /mailFolder: (\d+),/],
 ];
 
 describe("frontend/shared/lib/limits.ts equals the backend validators", () => {

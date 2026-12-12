@@ -68,6 +68,7 @@ import { useAssignableRoles } from '../../../../shared/lib/assignmentAdvisory';
 import { LetterBodyEditor } from '../../../../shared/components/letterBody/LetterBodyEditor';
 import { LetterBodyView } from '../../../../shared/components/letterBody/LetterBodyView';
 import { letterErrorMessage } from '@/features/letters/errors';
+import { LetterCcCard } from '../../../../features/letters/LetterCcEditor';
 
 import { DMS_LIMITS } from '../../../../shared/lib/limits';
 function safeDate(value: unknown, fmt = 'dd MMM yyyy HH:mm'): string {
@@ -855,6 +856,16 @@ export default function LetterDetailPage() {
             <p className="text-[12px] font-bold uppercase tracking-wide mb-2" style={{ color: 'var(--text-muted)' }}>Letter body</p>
             <LetterBodyView content={letter.bodyHtml} className="text-[14px] leading-relaxed" />
           </div>
+        )}
+
+        {letter.direction === 'OUTGOING' && ((letter.ccRecipients ?? []).length > 0 || isDraftEditable) && (
+          <LetterCcCard
+            key={JSON.stringify((letter.ccRecipients ?? []).map((c) => [c.id, c.notifiedAt]))}
+            letterId={letter.id}
+            recipients={letter.ccRecipients ?? []}
+            editable={isDraftEditable}
+            onSaved={() => queryClient.invalidateQueries({ queryKey: ['letter'] })}
+          />
         )}
 
         {((letter.attachments ?? []).length > 0 || isDraftEditable) && (

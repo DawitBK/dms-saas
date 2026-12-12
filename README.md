@@ -81,7 +81,7 @@ Three seeds, and the difference matters:
 |---|---|---|
 | `npm run db:seed:reference` | Tenant, 7 roles, org units, departments, document types, retention policies, folder tree, default workflow | **Yes** — this is the production seed |
 | `npm run db:seed:core` | Everything above **plus** 17 demo `@edams.local` users, a second fake `demo-org` tenant, and demo documents | No — bootstrap/demo only |
-| `npm run db:seed:reset` | Truncates, then re-runs `db:seed:core` | No |
+| `npm run db:wipe-all-tables-and-reseed:dev` | TRUNCATES every table and wipes the document storage folders, then re-runs `db:seed:core` (development databases only; it was `db:seed:reset`, which now only refuses) | No |
 
 Each has a `:prod` variant that loads `.env.production` (`db:seed:reference:prod`,
 `db:seed:core:prod`). On a real deployment you want `db:seed:reference:prod`.

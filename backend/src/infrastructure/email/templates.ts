@@ -384,6 +384,18 @@ const TEMPLATES: Record<string, TemplateFn> = {
   // notification. `p.body` already reads naturally as a sentence (see
   // notifications.service.ts's getNotificationBody), so it needs no reframing
   // here — just the branded wrapper and a link back into the app.
+  "DIGEST.DAILY": (p) => ({
+    subject: `[DMS] ${String(p.title ?? "Your daily summary")}`,
+    section: {
+      tone: Number(p.overdue ?? 0) > 0 ? "warn" : "info",
+      heading: String(p.title ?? "Your daily summary"),
+      paragraphs: [
+        `${p.firstName ? `Good morning ${String(p.firstName)}. ` : ""}${String(p.summary ?? "")}`,
+        "Open My Work to see everything in one place. You can turn this summary off under Settings, Notifications.",
+      ],
+      cta: { label: "Open My Work", url: appUrl("/dashboard/mywork") },
+    },
+  }),
   "NOTIFICATION.FANOUT": (p) => ({
     subject: `[DMS] ${String(p.subject ?? "Notification")}`,
     section: {
@@ -397,9 +409,9 @@ const TEMPLATES: Record<string, TemplateFn> = {
     subject: `${String(p.senderOrganization ?? "Example Corp")}: ${String(p.subject ?? "Correspondence")}`,
     section: {
       tone: "info",
-      heading: "You have received official correspondence",
+      heading: p.isCopy ? "You have been copied on official correspondence" : "You have received official correspondence",
       paragraphs: [
-        `${String(p.senderOrganization ?? "Example Corp")} has sent you the letter below. The full document is attached to this email${p.hasCoverSheet ? ", along with a verification cover sheet bearing a QR code" : ""}.`,
+        `${String(p.senderOrganization ?? "Example Corp")} has sent you ${p.isCopy ? `a copy of the letter below${p.copyAddressee ? `, addressed to ${String(p.copyAddressee)}` : ""}` : "the letter below"}. The full document is attached to this email${p.hasCoverSheet ? ", along with a verification cover sheet bearing a QR code" : ""}.`,
         "To confirm this letter is authentic, scan the QR code on the attached document or open the verification link below.",
       ],
       facts: [

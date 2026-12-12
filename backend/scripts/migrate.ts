@@ -3,6 +3,7 @@ import { Sequelize } from 'sequelize';
 import { config } from '../src/config/env.js';
 import { logger } from '../src/core/logger.js';
 import fs from 'fs/promises';
+import { beginDestructive, GuardRefusal } from './lib/destructiveGuard.js';
 
 // A dedicated connection, not the app's shared `sequelize` (src/infrastructure/
 // database/sequelize.ts) — see DB_MIGRATE_USER's comment in src/config/env.ts.
@@ -82,7 +83,24 @@ async function run() {
     await umzug.up();
   } else if (command === 'down') {
     const to = process.argv.includes('--to') ? process.argv[process.argv.indexOf('--to') + 1] : undefined;
+    // `down` runs SQL that drops columns and tables. The shared destructive-operation guard (scripts/lib/destructiveGuard.ts) makes it a dry run unless
+    // --execute, and in mirror/production it also needs I_UNDERSTAND_THIS_DESTROYS=<database name> and a verified pg_dump newer than 24 hours (or --dump-first).
+    const executed = (await umzug.executed()).map((m) => m.name);
+    const doomed = to ? executed.slice(Math.max(0, executed.indexOf(to))).reverse() : executed.slice(-1);
+    if (to && !executed.includes(to)) throw new Error(`--to ${to}: that migration is not among the executed ones.`);
+    const guard = await beginDestructive({
+      script: 'migrate-down',
+      what: 'rolls migrations back with their .down.sql (drops the columns and tables they added)',
+      connection: {
+        name: String(config.DB_NAME), host: String(config.DB_HOST), port: String(config.DB_PORT),
+        user: String(config.DB_MIGRATE_USER || config.DB_USER),
+        password: String((config.DB_MIGRATE_USER ? config.DB_MIGRATE_PASSWORD : config.DB_PASSWORD) ?? ''),
+      },
+      willDie: doomed.map((name) => ({ label: `migration ${name}`, count: 1 })),
+    });
+    if (!guard.execute) return;
     await umzug.down({ to });
+    await guard.finish();
   } else if (command === 'status') {
     const pending = await umzug.pending();
     const executed = await umzug.executed();
@@ -93,7 +111,7 @@ async function run() {
   } else {
     console.log('Usage: npx tsx scripts/migrate.ts [up|down|status]');
     console.log('  up          - Run pending migrations');
-    console.log('  down --to X - Rollback to migration X');
+    console.log('  down --to X - Rollback to migration X (dry run unless --execute; see scripts/lib/destructiveGuard.ts)');
     console.log('  status      - Show migration status');
   }
 }
@@ -102,8 +120,13 @@ let exitCode = 0;
 try {
   await run();
 } catch (err) {
-  logger.error({ err }, 'Migration command failed');
-  exitCode = 1;
+  if (err instanceof GuardRefusal) {
+    console.error(`\n  ${err.message}\n`);
+    exitCode = err.exitCode;
+  } else {
+    logger.error({ err }, 'Migration command failed');
+    exitCode = 1;
+  }
 } finally {
   await sequelize.close().catch(() => { /* already closing/closed */ });
 }

@@ -514,6 +514,37 @@ const envSchema = z.object({
   // co-deciders; it never removes the assignee. Turn either off here, no code change.
   APPROVAL_DELEGATION_ENABLED: boolFromString.default(true),
   APPROVAL_ESCALATION_ENABLED: boolFromString.default(true),
+  // Out-of-office (modules/absences): while a person is away, the steps that wait on them by name are handed to their stand-in.
+  // It is a delegation, so it also needs APPROVAL_DELEGATION_ENABLED; turn it off here and periods can no longer be created
+  // (existing ones stop handing anything over; nothing already handed over is taken back).
+  OUT_OF_OFFICE_ENABLED: boolFromString.default(true),
+  // Daily digest (modules/notifications/dailyDigest.service.ts): one in-app notice and one e-mail a day to each person who has work waiting,
+  // sent from DAILY_DIGEST_HOUR (business-zone clock) on the weekdays listed (ISO numbers, 1 = Monday ... 7 = Sunday; the default is the
+  // Monday-to-Friday working week). Nothing is sent on a day with nothing waiting, to a person who is out of office, or to one who turned the
+  // digest off (Settings > Notifications). It is sent in the ten hours after DAILY_DIGEST_HOUR, so a worker that was down at that moment still
+  // sends it on the first tick after it is back, and never at night.
+  DAILY_DIGEST_ENABLED: boolFromString.default(true),
+  DAILY_DIGEST_HOUR: z.coerce.number().int().min(0).max(23).default(7),
+  DAILY_DIGEST_WEEKDAYS: z
+    .string()
+    .regex(/^[1-7](,[1-7])*$/, "Use ISO weekday numbers separated by commas, e.g. 1,2,3,4,5")
+    .default("1,2,3,4,5"),
+  // Mailbox and watched-folder intake (modules/intake). Sources are created in Operations > Intake; these are the server-side limits no source
+  // can exceed. INTAKE_FOLDER_ROOT: the one folder under which every watched folder lives (as <root>/<tenant>/<name>); empty = folder sources
+  // cannot be created. INTAKE_MAILBOX_HOSTS: comma-separated mail hosts a mailbox source may connect to; empty = mailbox sources cannot be
+  // created. A mailbox password is read from the environment variable a source names, which must start INTAKE_MAILBOX_ (never from the database).
+  INTAKE_ENABLED: boolFromString.default(true),
+  INTAKE_POLL_SECONDS: z.coerce.number().int().min(10).max(3600).default(60),
+  // A dropped file is left alone until it has not changed for this long (a scanner or a copy may still be writing it).
+  INTAKE_STABLE_SECONDS: z.coerce.number().int().min(2).max(600).default(10),
+  INTAKE_FOLDER_ROOT: z.string().trim().default(""),
+  INTAKE_MAILBOX_HOSTS: z.string().trim().default(""),
+  // Most files or messages one source handles per poll; the rest wait for the next poll.
+  INTAKE_BATCH: z.coerce.number().int().min(1).max(200).default(20),
+  // Largest file (or whole e-mail) intake will read into memory; a bigger one is rejected with a reason, never half-read.
+  INTAKE_MAX_FILE_MB: z.coerce.number().int().min(1).max(500).default(50),
+  // An item that fails for an unexpected reason is retried on each poll, then rejected after this many tries.
+  INTAKE_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(20).default(5),
   // Hours between the SLA breach flag and the escalation (0 = escalate on the same sweep).
   APPROVAL_ESCALATION_GRACE_HOURS: z.coerce.number().min(0).max(24 * 30).default(24),
   // Most people one escalation may add as co-deciders.
@@ -617,7 +648,8 @@ const envSchema = z.object({
   DEV_VAULT_MASTER_KEY_CURRENT_VERSION: z.coerce.number().int().positive().default(1),
   BUSINESS_HOURS_START: z.coerce.number().default(9),
   BUSINESS_HOURS_END: z.coerce.number().default(17),
-  BUSINESS_TIMEZONE: z.string().default("UTC"),
+  // An IANA zone name; an unknown one would make every business-date helper throw at its first use, so it is refused at boot instead.
+  BUSINESS_TIMEZONE: z.string().default("UTC").refine((zone) => { try { new Intl.DateTimeFormat("en-CA", { timeZone: zone }); return true; } catch { return false; } }, "BUSINESS_TIMEZONE must be an IANA time zone name such as UTC"),
   // First segment of every letter and form reference number (PREFIX/UNIT/DEPT/TYPE/YEAR/SEQ). Existing numbers keep the prefix they were issued with;
   // changing this only affects numbers allocated afterwards.
   REFERENCE_NUMBER_PREFIX: z.string().regex(/^[A-Z0-9]{1,8}$/, "REFERENCE_NUMBER_PREFIX must be 1-8 upper-case letters or digits").default("REF"),

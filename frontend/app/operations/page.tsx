@@ -26,6 +26,8 @@ import {
   Cpu,
   AlertTriangle,
   Bot,
+  Briefcase,
+  Inbox,
 } from 'lucide-react';
 
 import dynamic from 'next/dynamic';
@@ -65,6 +67,8 @@ const AccessControlCenter = dynamic(() => import('../../features/access-control/
 const RoleEditor = dynamic(() => import('../../features/roles/RoleEditor').then((m) => m.RoleEditor), { ssr: false });
 const RolesList = dynamic(() => import('../../features/roles/RolesList').then((m) => m.RolesList), { ssr: false });
 const RetentionConsole = dynamic(() => import('../../features/retention/RetentionConsole').then((m) => m.RetentionConsole), { ssr: false });
+const CasesConsole = dynamic(() => import('../../features/retention/CasesConsole').then((m) => m.CasesConsole), { ssr: false });
+const IntakeConsole = dynamic(() => import('../../features/intake/IntakeConsole').then((m) => m.IntakeConsole), { ssr: false });
 const LegalHoldConsole = dynamic(() => import('../../features/legal-hold/LegalHoldConsole').then((m) => m.LegalHoldConsole), { ssr: false });
 const ComplianceReportsPanel = dynamic(() => import('../../features/operations/ComplianceReportsPanel').then((m) => m.ComplianceReportsPanel), { ssr: false });
 const WorkflowInstancesPanel = dynamic(() => import('../../features/operations/WorkflowInstancesPanel').then((m) => m.WorkflowInstancesPanel), { ssr: false });
@@ -90,6 +94,8 @@ type Panel =
   | 'lifecycle'
   | 'legalHold'
   | 'retentionPolicies'
+  | 'cases'
+  | 'intake'
   | 'ocr'
   | 'manager'
   | 'hierarchy'
@@ -276,6 +282,20 @@ const panelConfigs: PanelConfig[] = [
     icon: Archive,
     description: 'Configure retention policies',
     permission: PERMISSIONS.RETENTION_MANAGE,
+  },
+  {
+    key: 'cases',
+    label: 'Cases',
+    icon: Briefcase,
+    description: 'Group documents by matter; closing a case starts its retention clocks',
+    permission: PERMISSIONS.RETENTION_MANAGE,
+  },
+  {
+    key: 'intake',
+    label: 'Mailbox & Folder Intake',
+    icon: Inbox,
+    description: 'File what arrives in a shared mailbox or a scanner folder automatically',
+    permission: PERMISSIONS.OPERATIONS_MANAGE,
   },
   // Phase 7: Task 7.2 - Wire LegalHoldConsole
   {
@@ -598,6 +618,18 @@ export default function OperationsPage() {
             </PermissionGate>
           )}
           
+          {activePanel === 'cases' && (
+            <PermissionGate permission={PERMISSIONS.RETENTION_MANAGE}>
+              <CasesConsole />
+            </PermissionGate>
+          )}
+
+          {activePanel === 'intake' && (
+            <PermissionGate permission={PERMISSIONS.OPERATIONS_MANAGE}>
+              <IntakeConsole />
+            </PermissionGate>
+          )}
+
           {/* Phase 7: Task 7.2 - LegalHoldConsole */}
           {activePanel === 'legalHold' && (
             <PermissionGate permission={PERMISSIONS.LEGAL_HOLD_MANAGE}>

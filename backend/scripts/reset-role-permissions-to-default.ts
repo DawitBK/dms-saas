@@ -49,8 +49,9 @@ import { runInTransaction } from "../src/shared/transaction.js";
 import { writeAuditLog } from "../src/modules/audit/audit.service.js";
 import { AUDIT_EVENTS } from "../src/modules/audit/auditEvents.js";
 import { revokeAllUserSessions } from "../src/shared/auth.js";
+import { config } from "../src/config/env.js";
+import { beginDestructive, runGuarded, targetFromConfig } from "./lib/destructiveGuard.js";
 
-const EXECUTE = process.argv.includes("--execute");
 const arg = (name: string): string | undefined =>
   process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 
@@ -116,7 +117,15 @@ async function main() {
     }
   }
 
-  if (!EXECUTE) {
+  // The shared destructive-operation guard (scripts/lib/destructiveGuard.ts): dry run unless --execute; in mirror/production it also needs
+  // I_UNDERSTAND_THIS_DESTROYS=<database name> and a verified pg_dump newer than 24 hours (or --dump-first).
+  const guard = await beginDestructive({
+    script: "reset-role-permissions-to-default",
+    what: `deletes the stored permission set of ${roleName} (the built-in default applies afterwards) and signs out everyone who holds the role`,
+    connection: targetFromConfig(config),
+    willDie: [...byTenant].map(([tenantId, set]) => ({ label: `role_permissions ${roleName} in ${tenantId}`, count: set.size })),
+  });
+  if (!guard.execute) {
     console.log("\n  Dry run only. Re-run with --execute to apply.\n");
     return;
   }
@@ -161,12 +170,8 @@ async function main() {
     });
   });
 
+  await guard.finish();
   console.log(`\n  Applied. ${roleName} now resolves to the built-in default in ${byTenant.size} tenant(s); holders' sessions were revoked and the change is audit-logged.\n`);
 }
 
-main()
-  .then(() => process.exit(0))
-  .catch((err) => {
-    console.error(err);
-    process.exit(1);
-  });
+runGuarded(main);

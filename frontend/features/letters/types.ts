@@ -131,6 +131,8 @@ export interface LetterDetail extends LetterSummary {
   revisions?: LetterRevisionRecord[];
   dispatches?: LetterDispatchRecord[];
   attachments?: LetterAttachmentRecord[];
+  /** The copy-to (CC) list, in the order it is printed. `notifiedAt` is set once the copy has been sent (at dispatch). */
+  ccRecipients?: CcRecipient[];
   /** Present on createScannedLetter/addLetterAttachment/registerIncoming
    *  responses — mirrors documents.service.ts's WARN-UNSCANNED (fail-open:
    *  the antivirus scan didn't complete, upload still went through).
@@ -184,4 +186,32 @@ export interface VerifyResult {
   signatoryTitle?: string | null;
   approvedAt?: string | null;
   status?: string;
+}
+
+/** One copy-to (CC) recipient as the server stores it: an account inside the organisation (USER) or a person outside it (EXTERNAL). */
+export interface CcRecipient {
+  id: string;
+  position: number;
+  kind: 'USER' | 'EXTERNAL';
+  userId: string | null;
+  name: string;
+  email: string | null;
+  organization: string | null;
+  notifiedAt: string | null;
+}
+
+/** What the compose form sends for one recipient. */
+export type CcEntry = { userId: string } | { name: string; email?: string; organization?: string };
+
+export interface DistributionList {
+  id: string;
+  name: string;
+  description: string | null;
+  members: Array<{ id: string; kind: 'USER' | 'EXTERNAL'; userId: string | null; name: string; email: string | null; organization: string | null }>;
+}
+
+export interface CcCandidate {
+  id: string;
+  name: string;
+  email: string;
 }

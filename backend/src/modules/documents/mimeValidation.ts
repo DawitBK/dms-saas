@@ -38,6 +38,7 @@ const DEFAULT_ALLOWED_MIMES = new Set([
   "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   "text/plain",
   "text/csv",
+  "application/xml", // what the byte check calls an XML file with a declaration; documentValidation.ts already accepts it by name
   "application/zip",
   "application/x-zip-compressed",
 ]);
@@ -56,6 +57,22 @@ export function assertExtensionAllowed(filename: string): string {
     );
   }
   return ext;
+}
+
+const hasBinaryNul = (head: Buffer) => head.includes(0);
+
+/** An RFC 5322 message starts with header lines ("Name: value"); text with no such first line, or a binary file renamed .eml, does not. */
+export function looksLikeMailMessage(buffer: Buffer): boolean {
+  const head = buffer.subarray(0, 1024);
+  if (hasBinaryNul(head)) return false;
+  return /^[\x21-\x39\x3B-\x7E]+:[ \t]?[^\r\n]*\r?\n/.test(head.toString("latin1"));
+}
+
+/** XML starts with "<" (after a byte-order mark and white space): a declaration, a comment or the root element. */
+export function looksLikeXml(buffer: Buffer): boolean {
+  const head = buffer.subarray(0, 1024);
+  if (hasBinaryNul(head)) return false;
+  return /^(?:\xEF\xBB\xBF)?\s*</.test(head.toString("latin1"));
 }
 
 /**
@@ -80,6 +97,11 @@ export async function validateUploadedFile(
     // Some text files may not have a detectable MIME signature
     // Allow plain text if the extension is .txt or .csv
     if (ext === ".txt" || ext === ".csv") {
+      return;
+    }
+    // A saved e-mail (.eml) has no signature either, and neither does XML that does not start with the declaration. Both are formats documents
+    // accept (documentValidation.ts), so they are allowed when the first bytes look like what the extension says.
+    if ((ext === ".eml" && looksLikeMailMessage(buffer)) || (ext === ".xml" && looksLikeXml(buffer))) {
       return;
     }
     throw new AppError(

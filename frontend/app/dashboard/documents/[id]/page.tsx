@@ -375,6 +375,30 @@ function useDocumentActions(id: string) {
   return { loading, actionError, checkout, cancelCheckout, archive, activate, publish, download, rollback, forceUnlock, changeStatus, deletePermanently };
 }
 
+// The case (matter) the document belongs to, if any. A case closing is what starts the retention clock of a document whose policy is
+// triggered by "case closed", so the page that shows the retention class also says which case that clock waits on. Renders nothing for a
+// document in no case.
+function DocumentCaseRow({ documentId }: { documentId: string }) {
+  const { data } = useQuery({
+    queryKey: ['document-case', documentId],
+    queryFn: () =>
+      apiClient<{ data: { id: string; reference: string; title: string; status: 'OPEN' | 'CLOSED'; closedAt: string | null } | null }>(
+        `/cases/by-document/${documentId}`,
+      ),
+    staleTime: 15_000,
+  });
+  const c = data?.data;
+  if (!c) return null;
+  return (
+    <div className="flex justify-between text-sm py-2 border-b border-border/50 last:border-0" data-testid="document-case">
+      <dt className="text-text-muted font-medium">Case</dt>
+      <dd className="text-text-primary font-semibold text-right max-w-[55%] truncate" title={c.title}>
+        {c.reference} · {c.status === 'OPEN' || !c.closedAt ? c.status.toLowerCase() : `closed ${format(new Date(c.closedAt), 'PP')}`}
+      </dd>
+    </div>
+  );
+}
+
 // Detail-view status control: fetches the transitions this user may perform on
 // this document and applies the chosen one. Renders nothing when there are none.
 function StatusTransitionControl({ documentId, actions }: { documentId: string; actions: ReturnType<typeof useDocumentActions> }) {
@@ -1730,6 +1754,7 @@ export default function DocumentDetailPage({
                               </dd>
                             </div>
                           ))}
+                          <DocumentCaseRow documentId={typedDoc.id} />
                         </div>
                       </div>
                     </div>

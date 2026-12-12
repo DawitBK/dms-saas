@@ -320,6 +320,8 @@ const notificationPrefsSchema = z.object({
   emailOnWorkflow: z.boolean().optional(),
   emailOnLegalHold: z.boolean().optional(),
   emailOnSystem: z.boolean().optional(),
+  /** The once-a-day summary of what waits on you (modules/notifications/dailyDigest.service.ts). */
+  dailyDigest: z.boolean().optional(),
 });
 
 export async function getNotificationPrefs(userId: string) {
@@ -329,6 +331,7 @@ export async function getNotificationPrefs(userId: string) {
     emailOnWorkflow: user.notificationPrefs?.emailOnWorkflow !== false,
     emailOnLegalHold: user.notificationPrefs?.emailOnLegalHold !== false,
     emailOnSystem: user.notificationPrefs?.emailOnSystem !== false,
+    dailyDigest: user.notificationPrefs?.dailyDigest !== false,
   };
 }
 

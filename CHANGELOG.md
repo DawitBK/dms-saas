@@ -11,6 +11,8 @@ that. Everything from this point forward gets a real entry.
 
 ## [Unreleased]
 
+- **One guard for every script that deletes or overwrites data** (`backend/scripts/lib/destructiveGuard.ts`; platform premortem 2026-12-09, same rule and same variable names in SSO, GMS and DCC). Every such script is a dry run until `--execute`; in production, the mirror, or against a database named like `prod`, `--execute` also needs `I_UNDERSTAND_THIS_DESTROYS=<database>`, a verified `pg_dump` of that database newer than 24 hours under `BACKUP_DIR` (or `--dump-first`, which takes and verifies one), and, for a script that deletes document files, a file snapshot of the same age. Row counts of every table are logged before and after and the difference is printed. Renamed so the name says what happens: `seed-reset.ts` is `wipe-all-tables-and-storage.ts` (`npm run db:wipe-all-tables-and-reseed:dev`), `cleanup-seed-data.ts` is `delete-seed-data.ts`, `cleanup-test-structure.ts` is `delete-test-structure.ts`, `cleanup-stale-role-document-acl.ts` is `delete-stale-role-document-acl.ts`; the old names remain as stubs that refuse and point to the new one. `tests/destructiveGuard.test.ts` (26 tests, including one that scans `scripts/` so a new destructive script cannot be added without the guard).
+
 ### Added (2026-10-15: the reference-number prefix is a setting)
 
 - `REFERENCE_NUMBER_PREFIX` (1-8 upper-case letters or digits, default `KG`) is the first segment of every letter and form reference number. It was spelled `KG` in three places in code. The default keeps every number issued so far unchanged; numbers already issued keep their prefix. Set in `.env.example`; read in `letters.service.ts` and `forms.service.ts`. The company-neutral SaaS edition uses `REF`.

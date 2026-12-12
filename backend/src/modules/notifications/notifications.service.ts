@@ -23,6 +23,8 @@ export type NotificationType =
   | "LETTER_SLA_BREACH"
   | "LETTER_STEP_ESCALATED"
   | "LETTER_CANCELLED"
+  // A copy (CC) of an outgoing letter, sent to an internal recipient when the letter is dispatched
+  | "LETTER_COPY"
   // A letter's e-signing ceremony completing (finalizeLetterAfterSigning)
   // never had a letter-aware notification of its own — only the generic
   // ESIGN_REQUEST_COMPLETED fired, in-app only, to whoever happened to
@@ -66,7 +68,14 @@ export type NotificationType =
   // unreachable at boot. Fanned out once at boot with the "system" pseudo-
   // tenant, same pattern as OUTBOX_DEAD_LETTER — a boot-time log line alone
   // is easy to miss forever, this makes it a real, actioned alert.
-  | "WORKERS_OFFLINE";
+  | "WORKERS_OFFLINE"
+  // Out-of-office: a person named you as their stand-in for a period.
+  | "ABSENCE_STAND_IN"
+  // The once-a-day summary of what waits on a person (modules/notifications/dailyDigest.service.ts).
+  | "DAILY_DIGEST"
+  // Mailbox / watched-folder intake (modules/intake): a message or file was filed as a document, or could not be.
+  | "INTAKE_FILED"
+  | "INTAKE_FAILED";
 
 export type NotificationSeverity = "INFO" | "WARNING" | "CRITICAL";
 
@@ -95,6 +104,7 @@ const EMAIL_ALSO_ON_FANOUT = new Set<NotificationType>([
   "LETTER_SLA_BREACH",
   "LETTER_STEP_ESCALATED",
   "LETTER_REGISTERED",
+  "LETTER_COPY",
   "LETTER_SIGNED",
   "ESIGN_REQUEST_ASSIGNED",
   "ESIGN_REQUEST_DECLINED",
@@ -111,6 +121,8 @@ const EMAIL_ALSO_ON_FANOUT = new Set<NotificationType>([
   "AUDIT_STAGE_PASSED",
   "AUDIT_STAGE_FLAGGED",
   "ASSIGNEE_DEACTIVATED",
+  "ABSENCE_STAND_IN",
+  "INTAKE_FAILED",
 ]);
 
 /** Same deep-link scheme the frontend's own My Work list uses
@@ -352,6 +364,16 @@ function getNotificationTitle(type: NotificationType, payload: Record<string, un
       return "Overdue Letter Escalated";
     case "LETTER_CANCELLED":
       return "Letter Cancelled";
+    case "LETTER_COPY":
+      return "Copy of a Letter";
+    case "ABSENCE_STAND_IN":
+      return "You Are a Stand-in";
+    case "DAILY_DIGEST":
+      return String(payload.title ?? "Your daily summary");
+    case "INTAKE_FILED":
+      return "Received and Filed";
+    case "INTAKE_FAILED":
+      return "Incoming Item Could Not Be Filed";
     case "APPROVAL_STEP_PENDING":
       return "Item Awaiting Your Decision";
     case "APPROVAL_CHANGES_REQUESTED":
@@ -435,6 +457,16 @@ function getNotificationBody(type: NotificationType, payload: Record<string, unk
       return `"${payload.subject}" was recalled by its drafter and is no longer waiting for you${payload.reason ? `: ${payload.reason}` : ""}`;
     case "LETTER_CANCELLED":
       return `"${payload.subject}" was cancelled while in review${payload.reason ? `: ${payload.reason}` : ""}`;
+    case "ABSENCE_STAND_IN":
+      return `${payload.fromName ?? "A colleague"} will be away from ${payload.startsOn} to ${payload.endsOn} and named you to cover their approvals and letters${payload.reason ? ` (${payload.reason})` : ""}. Items waiting on them will be handed to you while they are away`;
+    case "DAILY_DIGEST":
+      return String(payload.summary ?? "");
+    case "INTAKE_FILED":
+      return `${payload.count ?? 1} incoming ${Number(payload.count ?? 1) === 1 ? "item was" : "items were"} filed from ${payload.sourceName ?? "an intake source"}${payload.title ? `: "${payload.title}"` : ""}`;
+    case "INTAKE_FAILED":
+      return `"${payload.name ?? "An incoming item"}" from ${payload.sourceName ?? "an intake source"} could not be filed: ${payload.reason ?? "unknown reason"}`;
+    case "LETTER_COPY":
+      return `You were copied on "${payload.subject}"${payload.referenceNumber ? ` (${payload.referenceNumber})` : ""}, which has been sent out`;
     case "APPROVAL_STEP_PENDING":
       return `"${payload.title ?? "An item"}" is awaiting your ${payload.stepType === "APPROVE" ? "approval" : "review"}`;
     case "APPROVAL_CHANGES_REQUESTED":

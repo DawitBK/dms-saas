@@ -75,6 +75,7 @@ import { reserveStorageQuota } from './quotaService.js';
 import { createQueue } from '../../infrastructure/queue/queues.js';
 import { runInTransaction } from '../../shared/transaction.js';
 import { applyRetention } from '../retention/retentionEngine.js';
+import { businessDateKey } from '../../shared/businessTime.js';
 
 const createDocumentSchema = z.object({
   title: z.string().min(1).max(255),
@@ -295,7 +296,7 @@ export async function grantDefaultDocumentAcl(
 }
 
 function dateKey(date = new Date()) {
-  return date.toISOString().slice(0, 10).replaceAll('-', '');
+  return businessDateKey(date);
 }
 
 // Exported so other filing paths that need the same "DEPT-TYPE-YYYYMMDD-NNNN"

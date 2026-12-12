@@ -111,4 +111,4 @@ Each run files real rows into the dev database: form templates named
 `E2E … <timestamp>`, letters subject-prefixed `E2E `, and one uploaded document
 per run. That is deliberate — asserting against real persisted state is the
 point — but the dev database accumulates them, so clear them out periodically
-with `npm run db:seed:reset` if the fixtures get noisy.
+with `npm run db:wipe-all-tables-and-reseed:dev` if the fixtures get noisy (it was `db:seed:reset`).

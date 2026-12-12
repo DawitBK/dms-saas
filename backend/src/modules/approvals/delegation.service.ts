@@ -61,7 +61,7 @@ const delegateSchema = z.object({
 });
 
 /** Role names and the union of their (tenant-resolved) permissions for one user. */
-async function rolesAndPermissions(userId: string, tenantId: string): Promise<{ roles: string[]; permissions: Set<string> }> {
+export async function rolesAndPermissions(userId: string, tenantId: string): Promise<{ roles: string[]; permissions: Set<string> }> {
   const rows = await sequelize.query<{ name: string }>(
     "SELECT r.name FROM roles r INNER JOIN user_roles ur ON ur.role_id = r.id WHERE ur.user_id = :userId",
     { replacements: { userId }, type: QueryTypes.SELECT },
@@ -132,10 +132,39 @@ export async function delegateStep(chainId: string, stepId: string, input: unkno
   await assertStepIsActionable({ stepType: step.stepType, assignedUserId: toUserId }, user.tenantId, item.departmentId, ENGINE_STEP_RULES);
   await assertDelegateInScope(toUserId, step, item, user.tenantId);
 
+  await commitDelegation({
+    chain, step, item, toUserId, reason: reason ?? null,
+    actor: { userId: user.userId, role: user.role }, fromUserId: step.assignedUserId ?? user.userId,
+  });
+  return getChain(chain.itemType as ApprovalItemType, chain.itemId, user);
+}
+
+type DelegationCommit = {
+  chain: ApprovalChain;
+  step: ApprovalStep;
+  item: LoadedItem;
+  toUserId: string;
+  reason: string | null;
+  /** Who is recorded as having delegated: the assignee themselves, or (out of office) the absent assignee. */
+  actor: { userId: string; role: string };
+  fromUserId: string;
+  /** Out-of-office hand-over: carried into the audit row so the trail says the step moved because of an absence. */
+  absenceId?: string;
+};
+
+/**
+ * The write half of a delegation, shared by delegateStep (the assignee hands a step on) and delegateStepForAbsence (the sweep hands the
+ * steps of an absent person to their stand-in). Every check has already passed by the time this runs; what it adds is the guarded update,
+ * the grant that lets the new holder open the item, the audit row and the notice to the new holder.
+ */
+async function commitDelegation(c: DelegationCommit): Promise<void> {
+  const { chain, step, item, toUserId, reason, actor } = c;
+  const chainId = chain.id;
+  const stepId = step.id;
   const fromRole = step.assignedRole;
   await runInTransaction(async (tx) => {
     const locked = await ApprovalChain.findOne({
-      where: { id: chainId, tenantId: user.tenantId, status: "IN_REVIEW" },
+      where: { id: chainId, tenantId: chain.tenantId, status: "IN_REVIEW" },
       transaction: tx,
       lock: tx.LOCK.UPDATE,
     });
@@ -145,7 +174,7 @@ export async function delegateStep(chainId: string, stepId: string, input: unkno
       {
         assignedUserId: toUserId,
         assignedRole: null,
-        delegatedBy: user.userId,
+        delegatedBy: actor.userId,
         delegatedFromRole: fromRole,
         delegatedAt: new Date(),
         delegationReason: reason ?? null,
@@ -164,40 +193,87 @@ export async function delegateStep(chainId: string, stepId: string, input: unkno
       },
     );
     if (updated !== 1) throw new AppError(409, "ERR-STEP-NOT-PENDING", "This step changed while you were delegating it");
-    await grantChainParticipantAcl(item.documentId, user.tenantId, user.userId, [{ assignedUserId: toUserId }], tx);
+    await grantChainParticipantAcl(item.documentId, chain.tenantId, actor.userId, [{ assignedUserId: toUserId }], tx);
   });
 
   await writeAuditLog({
     eventType: AUDIT_EVENTS.APPROVAL_STEP_DELEGATED,
-    userId: user.userId,
-    userRole: user.role,
+    userId: actor.userId,
+    userRole: actor.role,
     documentId: auditDocumentId(item),
     actionDetails: {
       chainId,
       stepId,
       ...itemRefs(item),
-      fromUserId: step.assignedUserId ?? user.userId,
+      fromUserId: c.fromUserId,
       fromRole,
       toUserId,
-      reason: reason ?? null,
+      reason,
+      ...(c.absenceId ? { absenceId: c.absenceId, outOfOffice: true } : {}),
     },
   });
 
-  const delegator = await User.findByPk(user.userId, { attributes: ["firstName", "lastName"] });
+  const delegator = await User.findByPk(actor.userId, { attributes: ["firstName", "lastName"] });
   const fromName = delegator ? (delegator.firstName + " " + delegator.lastName).trim() : undefined;
   await fanOut({
     type: "APPROVAL_STEP_DELEGATED",
-    tenantId: user.tenantId,
+    tenantId: chain.tenantId,
     recipientIds: [toUserId],
     severity: "INFO",
     payload: {
       chainId, stepId, stepType: step.stepType, itemType: chain.itemType, itemId: chain.itemId,
-      documentId: item.documentId ?? undefined, title: item.title, fromName, reason: reason ?? null,
+      documentId: item.documentId ?? undefined, title: item.title, fromName, reason,
     },
   }).catch(() => {});
-  await emitApprovalChainUpdated(chain.itemType as ApprovalItemType, chain.itemId, user.tenantId, item.departmentId, "delegated", [
+  await emitApprovalChainUpdated(chain.itemType as ApprovalItemType, chain.itemId, chain.tenantId, item.departmentId, "delegated", [
     chain.submittedBy,
     toUserId,
   ]);
-  return getChain(chain.itemType as ApprovalItemType, chain.itemId, user);
+}
+
+/** Why a step of an absent person could not be handed to the stand-in (it stays with the person). */
+export type AbsenceHandOver = { handed: true; item: { itemType: string; itemId: string; title: string } } | { handed: false; reason: string };
+
+/**
+ * Out-of-office (modules/absences): hand ONE pending step that waits on an absent person, by name, to their stand-in. It follows exactly
+ * the rules of a manual delegation, so the stand-in can never end up with more access than a person delegated to by hand would have:
+ * the step must be pending, unlocked and not already delegated; the stand-in must not be the item's author or submitter, must be able to
+ * decide such a step and must belong to the item's department. Anything that fails is reported, never thrown, and the step stays put.
+ */
+export async function delegateStepForAbsence(args: {
+  chain: ApprovalChain;
+  step: ApprovalStep;
+  absentUser: { userId: string; role: string };
+  standInUserId: string;
+  absenceId: string;
+  reason: string;
+}): Promise<AbsenceHandOver> {
+  const { chain, step, absentUser, standInUserId, absenceId, reason } = args;
+  const no = (why: string): AbsenceHandOver => ({ handed: false, reason: why });
+  if (!config.APPROVAL_DELEGATION_ENABLED) return no("Delegating approval steps is turned off for this installation");
+  if (chain.status !== "IN_REVIEW") return no("The approval is no longer in review");
+  if (step.status !== "PENDING") return no("The step is no longer pending");
+  if (step.assignedUserId !== absentUser.userId || step.assignedRole) return no("The step does not wait on this person by name");
+  if (step.locked) return no("A mandatory step of the approval recipe is never handed over");
+  if (step.delegatedAt) return no("The step was already delegated");
+  try {
+    // The item is read as a system actor: the absent person was already assigned the step, so they could open it; this only fetches its title,
+    // department and author.
+    const reader = { userId: absentUser.userId, role: absentUser.role, tenantId: chain.tenantId, permissions: [PERMISSIONS.DOCUMENT_READ_ALL] };
+    const item = await loadItem(chain.itemType as ApprovalItemType, chain.itemId, reader);
+    if (item.documentId) {
+      const doc = await Document.findByPk(item.documentId);
+      if (doc) requireLegalHoldClear(doc);
+    }
+    if (isAuthorOrSubmitter(standInUserId, chain.submittedBy, item.ownerId)) return no("The stand-in is the author or submitter of this item");
+    await assertStepIsActionable({ stepType: step.stepType, assignedUserId: standInUserId }, chain.tenantId, item.departmentId, ENGINE_STEP_RULES);
+    await assertDelegateInScope(standInUserId, step, item, chain.tenantId);
+    await commitDelegation({
+      chain, step, item, toUserId: standInUserId, reason, actor: absentUser, fromUserId: absentUser.userId, absenceId,
+    });
+    return { handed: true, item: { itemType: item.itemType, itemId: item.itemId, title: item.title } };
+  } catch (err) {
+    if (err instanceof AppError) return no(err.message);
+    throw err;
+  }
 }
