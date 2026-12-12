@@ -34,6 +34,7 @@ interface Source {
   config: Record<string, unknown>;
   serverFolder: string | null;
   passwordConfigured: boolean | null;
+  missingVariables: string[];
   lastPolledAt: string | null;
   lastError: string | null;
   lastErrorAt: string | null;
@@ -44,6 +45,7 @@ interface Capabilities {
   enabled: boolean;
   folderRootConfigured: boolean;
   mailboxHosts: string[];
+  oauthTokenHosts: string[];
   pollSeconds: number;
   stableSeconds: number;
   maxFileMb: number;
@@ -127,13 +129,19 @@ interface FormState {
   secure: boolean;
   allowSelfSignedCertificate: boolean;
   user: string;
+  authMethod: 'PASSWORD' | 'OAUTH2';
   passwordEnv: string;
+  oauthTokenUrl: string;
+  oauthClientIdEnv: string;
+  oauthClientSecretEnv: string;
+  oauthRefreshTokenEnv: string;
+  oauthScope: string;
   mailbox: string;
 }
 
 const EMPTY_FORM: FormState = {
   name: '', enabled: true, departmentId: '', documentTypeId: '', folderPath: '', securityClassification: 'INTERNAL', ownerUserId: '',
-  folder: '', host: '', port: '993', secure: true, allowSelfSignedCertificate: false, user: '', passwordEnv: 'INTAKE_MAILBOX_', mailbox: 'INBOX',
+  folder: '', host: '', port: '993', secure: true, allowSelfSignedCertificate: false, user: '', authMethod: 'PASSWORD', passwordEnv: 'INTAKE_MAILBOX_', oauthTokenUrl: '', oauthClientIdEnv: 'INTAKE_MAILBOX_', oauthClientSecretEnv: 'INTAKE_MAILBOX_', oauthRefreshTokenEnv: '', oauthScope: '', mailbox: 'INBOX',
 };
 
 function formFrom(s: Source): FormState {
@@ -142,7 +150,10 @@ function formFrom(s: Source): FormState {
     name: s.name, enabled: s.enabled, departmentId: s.departmentId, documentTypeId: s.documentTypeId, folderPath: s.folderPath ?? '',
     securityClassification: s.securityClassification, ownerUserId: s.ownerUserId,
     folder: String(c.folder ?? ''), host: String(c.host ?? ''), port: String(c.port ?? 993), secure: c.secure !== false,
-    allowSelfSignedCertificate: c.allowSelfSignedCertificate === true, user: String(c.user ?? ''), passwordEnv: String(c.passwordEnv ?? 'INTAKE_MAILBOX_'),
+    allowSelfSignedCertificate: c.allowSelfSignedCertificate === true, user: String(c.user ?? ''),
+    authMethod: c.authMethod === 'OAUTH2' ? 'OAUTH2' : 'PASSWORD', passwordEnv: String(c.passwordEnv ?? 'INTAKE_MAILBOX_'),
+    oauthTokenUrl: String(c.oauthTokenUrl ?? ''), oauthClientIdEnv: String(c.oauthClientIdEnv ?? 'INTAKE_MAILBOX_'),
+    oauthClientSecretEnv: String(c.oauthClientSecretEnv ?? 'INTAKE_MAILBOX_'), oauthRefreshTokenEnv: String(c.oauthRefreshTokenEnv ?? ''), oauthScope: String(c.oauthScope ?? ''),
     mailbox: String(c.mailbox ?? 'INBOX'),
   };
 }
@@ -226,7 +237,14 @@ export function IntakeConsole() {
         ? { folder: form.folder.trim() }
         : {
             host: form.host.trim(), port: Number(form.port), secure: form.secure, allowSelfSignedCertificate: form.allowSelfSignedCertificate,
-            user: form.user.trim(), passwordEnv: form.passwordEnv.trim(), mailbox: form.mailbox.trim() || 'INBOX',
+            user: form.user.trim(), mailbox: form.mailbox.trim() || 'INBOX', authMethod: form.authMethod,
+            ...(form.authMethod === 'OAUTH2'
+              ? {
+                  oauthTokenUrl: form.oauthTokenUrl.trim(), oauthClientIdEnv: form.oauthClientIdEnv.trim(), oauthClientSecretEnv: form.oauthClientSecretEnv.trim(),
+                  ...(form.oauthRefreshTokenEnv.trim() ? { oauthRefreshTokenEnv: form.oauthRefreshTokenEnv.trim() } : {}),
+                  ...(form.oauthScope.trim() ? { oauthScope: form.oauthScope.trim() } : {}),
+                }
+              : { passwordEnv: form.passwordEnv.trim() }),
           };
     const body = {
       name: form.name.trim(), enabled: form.enabled, departmentId: form.departmentId, documentTypeId: form.documentTypeId,
@@ -405,7 +423,7 @@ export function IntakeConsole() {
                         <>
                           Mailbox <strong>{String(s.config.user ?? '')}</strong> on {String(s.config.host ?? '')} ({String(s.config.mailbox ?? 'INBOX')})
                           {s.passwordConfigured === false && (
-                            <span className="ml-2 text-amber-700 dark:text-amber-400">The server has no value for {String(s.config.passwordEnv ?? '')} yet.</span>
+                            <span className="ml-2 text-amber-700 dark:text-amber-400">The server has no value for {(s.missingVariables ?? []).join(', ')} yet.</span>
                           )}
                         </>
                       )}
@@ -534,24 +552,121 @@ export function IntakeConsole() {
                     </div>
                   </div>
                   <div>
-                    <label className={LABEL} htmlFor="intake-password-env">
-                      Password variable *
+                    <label className={LABEL} htmlFor="intake-auth-method">
+                      How the system signs in
                     </label>
-                    <input
-                      id="intake-password-env"
-                      required
-                      maxLength={DMS_LIMITS.intakePasswordEnv}
-                      pattern="INTAKE_MAILBOX_[A-Z0-9_]{1,80}"
-                      title="Must start with INTAKE_MAILBOX_ and use capital letters, digits and underscores"
-                      value={form.passwordEnv}
-                      onChange={(e) => setForm({ ...form, passwordEnv: e.target.value.toUpperCase() })}
+                    <select
+                      id="intake-auth-method"
+                      value={form.authMethod}
+                      onChange={(e) => setForm({ ...form, authMethod: e.target.value as FormState['authMethod'] })}
                       className={INPUT}
-                    />
-                    <p className={HINT}>
-                      The password is never typed here. Whoever runs the server sets it as an environment variable with this name (it must start with <code>INTAKE_MAILBOX_</code>) and
-                      restarts the service. &ldquo;Test&rdquo; tells you whether it is set.
-                    </p>
+                    >
+                      <option value="PASSWORD">A mailbox password</option>
+                      <option value="OAUTH2" disabled={!caps || caps.oauthTokenHosts.length === 0}>
+                        An access token (Microsoft 365, Gmail){caps && caps.oauthTokenHosts.length === 0 ? ' - not set up on this server' : ''}
+                      </option>
+                    </select>
                   </div>
+                  {form.authMethod === 'PASSWORD' ? (
+                    <div>
+                      <label className={LABEL} htmlFor="intake-password-env">
+                        Password variable *
+                      </label>
+                      <input
+                        id="intake-password-env"
+                        required
+                        maxLength={DMS_LIMITS.intakePasswordEnv}
+                        pattern="INTAKE_MAILBOX_[A-Z0-9_]{1,80}"
+                        title="Must start with INTAKE_MAILBOX_ and use capital letters, digits and underscores"
+                        value={form.passwordEnv}
+                        onChange={(e) => setForm({ ...form, passwordEnv: e.target.value.toUpperCase() })}
+                        className={INPUT}
+                      />
+                      <p className={HINT}>
+                        The password is never typed here. Whoever runs the server sets it as an environment variable with this name (it must start with <code>INTAKE_MAILBOX_</code>) and
+                        restarts the service. &ldquo;Test&rdquo; tells you whether it is set.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-3 rounded-lg border border-gray-200 p-3 dark:border-gray-700">
+                      <div>
+                        <label className={LABEL} htmlFor="intake-oauth-url">
+                          Token address *
+                        </label>
+                        {caps && caps.oauthTokenHosts.length > 0 && (
+                          <p className={HINT}>
+                            This system may only ask {caps.oauthTokenHosts.join(', ')} for a token. Microsoft 365: https://login.microsoftonline.com/&lt;directory id&gt;/oauth2/v2.0/token. Gmail: https://oauth2.googleapis.com/token.
+                          </p>
+                        )}
+                        <input
+                          id="intake-oauth-url"
+                          required
+                          type="url"
+                          maxLength={DMS_LIMITS.intakeOauthTokenUrl}
+                          value={form.oauthTokenUrl}
+                          onChange={(e) => setForm({ ...form, oauthTokenUrl: e.target.value })}
+                          className={INPUT}
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-3">
+                        {(
+                          [
+                            ['oauthClientIdEnv', 'intake-oauth-id', 'Client id variable *', true],
+                            ['oauthClientSecretEnv', 'intake-oauth-secret', 'Client secret variable *', true],
+                          ] as const
+                        ).map(([key, id, label, required]) => (
+                          <div key={key}>
+                            <label className={LABEL} htmlFor={id}>
+                              {label}
+                            </label>
+                            <input
+                              id={id}
+                              required={required}
+                              maxLength={DMS_LIMITS.intakePasswordEnv}
+                              pattern="INTAKE_MAILBOX_[A-Z0-9_]{1,80}"
+                              title="Must start with INTAKE_MAILBOX_ and use capital letters, digits and underscores"
+                              value={form[key]}
+                              onChange={(e) => setForm({ ...form, [key]: e.target.value.toUpperCase() })}
+                              className={INPUT}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className={LABEL} htmlFor="intake-oauth-refresh">
+                            Refresh token variable
+                          </label>
+                          <input
+                            id="intake-oauth-refresh"
+                            maxLength={DMS_LIMITS.intakePasswordEnv}
+                            pattern="INTAKE_MAILBOX_[A-Z0-9_]{1,80}"
+                            title="Leave empty for a service identity; otherwise INTAKE_MAILBOX_ followed by capital letters, digits and underscores"
+                            value={form.oauthRefreshTokenEnv}
+                            onChange={(e) => setForm({ ...form, oauthRefreshTokenEnv: e.target.value.toUpperCase() })}
+                            className={INPUT}
+                          />
+                        </div>
+                        <div>
+                          <label className={LABEL} htmlFor="intake-oauth-scope">
+                            Scope
+                          </label>
+                          <input
+                            id="intake-oauth-scope"
+                            maxLength={DMS_LIMITS.intakeOauthScope}
+                            value={form.oauthScope}
+                            onChange={(e) => setForm({ ...form, oauthScope: e.target.value })}
+                            className={INPUT}
+                          />
+                        </div>
+                      </div>
+                      <p className={HINT}>
+                        Nothing secret is typed here: whoever runs the server sets each variable (names start with <code>INTAKE_MAILBOX_</code>) and restarts the service. Leave the refresh token
+                        empty for a service identity (Microsoft 365 application access; scope <code>https://outlook.office365.com/.default</code>); fill it in for a mailbox someone consented to (Gmail).
+                        &ldquo;Test&rdquo; tells you whether the variables are set and the token server accepts them.
+                      </p>
+                    </div>
+                  )}
                   <div className="flex flex-wrap gap-6">
                     <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
                       <input type="checkbox" checked={form.secure} onChange={(e) => setForm({ ...form, secure: e.target.checked })} />

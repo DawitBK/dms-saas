@@ -309,9 +309,9 @@ async function main() {
     const badSource = await createSource(admin, { name: `${MARK} second`, kind: "MAILBOX", departmentId: dept.id, documentTypeId: type.id, ownerUserId: staff.id, config: { ...mailCfg, passwordEnv: "INTAKE_MAILBOX_VERIFY_BAD" } }).catch((e: { code?: string }) => e.code ?? "refused");
     check("a second source on the same mailbox is refused", badSource === "ERR-INTAKE-ALREADY-WATCHED", String(badSource));
 
-    // A mail server that cannot be trusted stops the source with a clear reason and tells the people responsible, once. (GreenMail accepts any
-    // password, so a wrong password cannot be provoked here; its wording is unit-tested. A certificate the server's own list does not trust is
-    // a refusal this server does give, and so is a port nobody listens on.)
+    // A mail server that cannot be trusted stops the source with a clear reason and tells the people responsible, once. (GreenMail started with
+    // -Dgreenmail.users refuses a wrong password, proven below against the real IMAP login; a certificate the server's own list does not
+    // trust is a refusal it gives too, and so is a port nobody listens on.)
     const wrong = mailSource;
     await updateSource(admin, wrong.id, { config: { ...mailCfg, allowSelfSignedCertificate: false, passwordEnv: "INTAKE_MAILBOX_VERIFY" } });
     const bad = await pollNow(admin, wrong.id);
@@ -327,6 +327,16 @@ async function main() {
     check("a port nobody listens on is reported as that", refused.stopped?.includes("Nothing is listening") === true, String(refused.stopped));
     const stuckNotices3 = await q<{ id: string }>("SELECT id FROM notifications WHERE tenant_id = :t AND type = 'INTAKE_FAILED' AND body LIKE :b", { t: TENANT, b: `%${MARK} mailbox%` });
     check("a different problem is announced to both people (the cause changed)", stuckNotices3.length === stuckNotices2.length + 2, `${stuckNotices2.length} then ${stuckNotices3.length}`);
+    // A wrong password: the server answers the login with a refusal, and the source says so in words and files nothing.
+    await updateSource(admin, wrong.id, { config: { ...mailCfg, passwordEnv: "INTAKE_MAILBOX_VERIFY_BAD" } });
+    const badPassword = await pollNow(admin, wrong.id);
+    check("a wrong mailbox password is refused by the real server and reported as that, filing nothing", badPassword.stopped?.includes("refused the user name or password for intake") === true && badPassword.filed === 0, String(badPassword.stopped));
+    const wrongPwView = (await listSources(admin)).find((s) => s.id === wrong.id);
+    check("the wrong password shows as the source's status", /user name or password/.test(wrongPwView?.lastError ?? ""));
+    const stuckNotices4 = await q<{ id: string }>("SELECT id FROM notifications WHERE tenant_id = :t AND type = 'INTAKE_FAILED' AND body LIKE :b", { t: TENANT, b: `%${MARK} mailbox%` });
+    await pollNow(admin, wrong.id);
+    const stuckNotices5 = await q<{ id: string }>("SELECT id FROM notifications WHERE tenant_id = :t AND type = 'INTAKE_FAILED' AND body LIKE :b", { t: TENANT, b: `%${MARK} mailbox%` });
+    check("the wrong password is announced to both people once, not on every poll", stuckNotices4.length === stuckNotices3.length + 2 && stuckNotices5.length === stuckNotices4.length, `${stuckNotices3.length} / ${stuckNotices4.length} / ${stuckNotices5.length}`);
     await updateSource(admin, wrong.id, { config: { ...mailCfg, passwordEnv: "INTAKE_MAILBOX_VERIFY" } });
     const healed = await pollNow(admin, wrong.id);
     check("once the cause is fixed the source works again and its error is cleared", healed.stopped === null && !(await listSources(admin)).find((s) => s.id === wrong.id)?.lastError);

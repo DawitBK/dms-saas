@@ -86,6 +86,8 @@ const RULES: Array<[string, string, RegExp]> = [
   ["intakeHost", "intake/intakeConfig.ts", /^\s*host: (\d+),/m],
   ["intakeMailUser", "intake/intakeConfig.ts", /mailUser: (\d+),/],
   ["intakePasswordEnv", "intake/intakeConfig.ts", /passwordEnv: (\d+),/],
+  ["intakeOauthTokenUrl", "intake/intakeConfig.ts", /oauthTokenUrl: (\d+),/],
+  ["intakeOauthScope", "intake/intakeConfig.ts", /oauthScope: (\d+),/],
   ["intakeMailFolder", "intake/intakeConfig.ts", /mailFolder: (\d+),/],
 ];
 

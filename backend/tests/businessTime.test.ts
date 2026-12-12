@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { businessDate, businessDateKey, businessDateTime, isValidTimeZone } from "../src/shared/businessTime.js";
 
-const ADDIS = "UTC"; // UTC+3, no daylight saving
+const ADDIS = "Etc/GMT-3"; // UTC+3, no daylight saving
 
 describe("business date helpers", () => {
   it("names the Addis day for an instant that is still the previous day in UTC", () => {
@@ -34,7 +34,7 @@ describe("business date helpers", () => {
   });
 
   it("recognises real zone names only", () => {
-    expect(isValidTimeZone("UTC")).toBe(true);
+    expect(isValidTimeZone("Etc/GMT-3")).toBe(true);
     expect(isValidTimeZone("UTC")).toBe(true);
     expect(isValidTimeZone("Mars/Olympus_Mons")).toBe(false);
     expect(isValidTimeZone("")).toBe(false);

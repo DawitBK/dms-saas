@@ -30,7 +30,7 @@ const source: IntakeSource = {
   departmentId: "d", documentTypeId: "t", folderPath: null, securityClassification: "INTERNAL", ownerUserId: "o", createdBy: "c", config: {},
 };
 const target = {} as IntakeTarget;
-const cfg: MailboxConfig = { host: "mail.example.com", port: 993, secure: true, allowSelfSignedCertificate: false, user: "intake@example.com", passwordEnv: "INTAKE_MAILBOX_INV", mailbox: "INBOX" };
+const cfg: MailboxConfig = { host: "mail.example.com", port: 993, secure: true, allowSelfSignedCertificate: false, user: "intake@example.com", authMethod: "PASSWORD", passwordEnv: "INTAKE_MAILBOX_INV", mailbox: "INBOX" };
 const MAX = 1_000_000;
 
 const pdf = (text: string) => Buffer.from(`%PDF-1.4 ${text}`);

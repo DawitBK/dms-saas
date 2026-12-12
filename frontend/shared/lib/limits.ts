@@ -79,6 +79,8 @@ export const DMS_LIMITS = {
   intakeHost: 255,
   intakeMailUser: 255,
   intakePasswordEnv: 100,
+  intakeOauthTokenUrl: 300,
+  intakeOauthScope: 300,
   intakeMailFolder: 200,
 } as const;
 

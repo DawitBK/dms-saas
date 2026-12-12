@@ -1,5 +1,6 @@
 import { test, expect, expectPageHealthy, watchConsole } from './fixtures/app';
 import { apiLogin, apiGet, apiGetCached, apiPost, createDraftDocument, bearer, type ApiSession } from './fixtures/api';
+import { startFakeImap, startTokenServer } from './fixtures/fakeMail';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -204,6 +205,72 @@ test.describe.serial('mailbox and watched-folder intake', () => {
     await shot(page, 'intake-received');
     expect(fs.existsSync(path.join(dir, 'processed'))).toBe(true);
     expect(watcher.errors).toEqual([]);
+  });
+
+  // Microsoft 365 and Gmail do not take a password over IMAP any more: the source names variables, the server fetches an access token and
+  // signs in with XOAUTH2. Needs the API started with INTAKE_MAILBOX_HOSTS=127.0.0.1, INTAKE_OAUTH_TOKEN_HOSTS=127.0.0.1:<E2E_OAUTH_PORT>,
+  // INTAKE_MAILBOX_E2E_ID=e2e-client and INTAKE_MAILBOX_E2E_SECRET=e2e-secret; the token server and the mail server are started here.
+  test('a mailbox that signs in by access token is set up in the form, and Test signs in over XOAUTH2', async ({ page }) => {
+    const tokenPort = Number(process.env.E2E_OAUTH_PORT ?? 14555);
+    const imapPort = Number(process.env.E2E_OAUTH_IMAP_PORT ?? 14556);
+    const caps = (await apiGet(api, '/intake')).capabilities as { mailboxHosts: string[]; oauthTokenHosts: string[] };
+    test.skip(!caps.oauthTokenHosts.includes(`127.0.0.1:${tokenPort}`) || !caps.mailboxHosts.includes('127.0.0.1'), `start the API with INTAKE_OAUTH_TOKEN_HOSTS=127.0.0.1:${tokenPort} and INTAKE_MAILBOX_HOSTS=127.0.0.1`);
+    const user = 'intake@e2e.test';
+    const token = `tok-${RUN}`;
+    const tokens = await startTokenServer(tokenPort, token);
+    const imap = await startFakeImap(imapPort, user, token);
+    try {
+      const watcher = watchConsole(page);
+      await page.goto('/operations?panel=intake');
+      await expectPageHealthy(page);
+      await page.getByRole('button', { name: /add mailbox/i }).click();
+      const dialog = page.getByRole('dialog').first();
+      await dialog.getByLabel('Name').first().fill(`${RUN} token mailbox`);
+      await expect(dialog.locator('select#intake-host')).toBeVisible(); // the server's list of mail hosts has loaded
+      await dialog.getByLabel('Mail server *').selectOption('127.0.0.1');
+      await dialog.getByLabel('Port').fill(String(imapPort));
+      await dialog.getByLabel('Mailbox user *').fill(user);
+      await dialog.getByLabel('How the system signs in').selectOption('OAUTH2');
+      await expect(dialog.getByLabel('Password variable *')).toHaveCount(0);
+      await dialog.getByLabel('Token address *').fill(`http://127.0.0.1:${tokenPort}/token`);
+      await dialog.getByLabel('Client id variable *').fill('INTAKE_MAILBOX_E2E_ID');
+      await dialog.getByLabel('Client secret variable *').fill('INTAKE_MAILBOX_E2E_SECRET');
+      await dialog.getByLabel('Scope').fill('https://outlook.office365.com/.default');
+      await dialog.getByLabel('Encrypted connection (TLS)').uncheck();
+      const departments = (await apiGetCached(api, '/departments')).data;
+      await dialog.getByLabel('Department *').selectOption(departments[0].id);
+      await dialog.getByLabel('Document type *').selectOption({ index: 1 });
+      await shot(page, 'intake-token-form');
+      await dialog.getByRole('button', { name: 'Add source' }).click();
+
+      const card = page.getByTestId('intake-source').filter({ hasText: `${RUN} token mailbox` });
+      await expect(card).toBeVisible();
+      sourceId = ((await apiGet(api, '/intake')).data as { id: string; name: string }[]).find((x) => x.name === `${RUN} token mailbox`)!.id;
+      const stored = ((await apiGet(api, '/intake')).data as { id: string; config: Record<string, unknown>; passwordConfigured: boolean }[]).find((x) => x.id === sourceId)!;
+      expect(stored.config).toMatchObject({ authMethod: 'OAUTH2', oauthClientIdEnv: 'INTAKE_MAILBOX_E2E_ID', oauthClientSecretEnv: 'INTAKE_MAILBOX_E2E_SECRET' });
+      expect(JSON.stringify(stored.config), 'only variable NAMES are stored, never a secret').not.toContain('e2e-secret');
+      expect(stored.passwordConfigured).toBe(true);
+
+      await card.getByRole('button', { name: 'Test' }).click();
+      const result = page.getByRole('dialog', { name: 'Test result' });
+      await expect(result.getByText('Access token')).toBeVisible();
+      await expect(result.getByText(/Signed in to 127\.0\.0\.1 as intake@e2e\.test/)).toBeVisible();
+      await shot(page, 'intake-token-test-ok');
+      expect(tokens.requests.at(-1)).toMatchObject({ grant_type: 'client_credentials', client_id: 'e2e-client', client_secret: 'e2e-secret', scope: 'https://outlook.office365.com/.default' });
+      expect(imap.auth).toContain(`user=${user}\x01auth=Bearer ${token}\x01\x01`);
+      await result.getByRole('button', { name: /close/i }).click();
+
+      // The token server refusing the client is said in words, and the secret is not in them.
+      tokens.refuse = true;
+      await card.getByRole('button', { name: 'Test' }).click();
+      await expect(result.getByText(/refused the request for an access token \(400; invalid_client/)).toBeVisible();
+      await expect(result.getByText('e2e-secret')).toHaveCount(0);
+      await shot(page, 'intake-token-test-refused');
+      expect(watcher.errors).toEqual([]);
+    } finally {
+      await tokens.close();
+      await imap.close();
+    }
   });
 
   test.afterAll(async () => {

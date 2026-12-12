@@ -26,7 +26,7 @@ import {
 } from "../src/modules/notifications/dailyDigest.service.js";
 
 const TENANT = "examplecorp";
-const ADDIS = "UTC";
+const ADDIS = "Etc/GMT-3";
 // Tuesday 2026-12-08. Example City is UTC+3, so 07:00 there is 04:00Z.
 const TUE_0800 = new Date("2026-12-08T05:00:00Z");
 const win = { hour: 7, weekdays: "1,2,3,4,5", timeZone: ADDIS };

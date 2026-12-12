@@ -103,7 +103,7 @@ describe("mailboxConfigSchema", () => {
   const ok = { host: "mail.example.com", user: "intake@example.com", passwordEnv: "INTAKE_MAILBOX_HR" };
 
   it("fills in the usual defaults: TLS on 993, INBOX, certificates verified", () => {
-    expect(mailboxConfigSchema.parse(ok)).toEqual({ ...ok, port: 993, secure: true, allowSelfSignedCertificate: false, mailbox: "INBOX" });
+    expect(mailboxConfigSchema.parse(ok)).toEqual({ ...ok, port: 993, secure: true, allowSelfSignedCertificate: false, authMethod: "PASSWORD", mailbox: "INBOX" });
   });
 
   it("accepts only the name of an INTAKE_MAILBOX_ variable as the password source", () => {

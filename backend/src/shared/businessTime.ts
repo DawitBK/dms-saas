@@ -1,4 +1,4 @@
-// The business zone (env BUSINESS_TIMEZONE, default UTC) is the zone every date printed or compared as "today" is read in.
+// The business zone (env BUSINESS_TIMEZONE, default Etc/GMT-3) is the zone every date printed or compared as "today" is read in.
 //
 // Why it exists: `new Date().toISOString().slice(0, 10)` is the UTC date. Example City is UTC+3, so for the three hours after local midnight
 // (00:00-03:00) it names YESTERDAY: a letter approved at 01:30 on the 9th printed "Date: ...-08", the overdue test and the dashboard's
@@ -29,7 +29,7 @@ function partsOf(date: Date, timeZone: string): Parts {
   return out as unknown as Parts;
 }
 
-/** True when the name is a zone this runtime knows (an IANA name such as UTC). */
+/** True when the name is a zone this runtime knows (an IANA name such as Etc/GMT-3). */
 export function isValidTimeZone(name: string): boolean {
   try {
     new Intl.DateTimeFormat("en-CA", { timeZone: name });

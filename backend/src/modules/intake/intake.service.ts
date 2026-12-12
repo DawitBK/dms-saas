@@ -28,6 +28,7 @@ import { pollFolderSource } from "./folderIntake.js";
 import {
   describeMailError, openImapSession, pollMailboxSource, type MailboxOpener,
 } from "./mailboxIntake.js";
+import { assertOauthTokenUrl, missingVariables, resolveMailboxSecret } from "./mailboxCredentials.js";
 import {
   INTAKE_LIMITS, IntakeConfigError, PASSWORD_ENV_PATTERN, folderConfigSchema, hostAllowed, isIgnoredFileName,
   mailboxConfigSchema, resolveFolderUnderRoot, tenantIntakeDir, type MailboxConfig,
@@ -149,12 +150,20 @@ export async function listSources(user: CurrentUser): Promise<SourceView[]> {
       folderPath: r.folder_path, securityClassification: r.security_classification, ownerUserId: r.owner_user_id, ownerName: r.owner_name,
       config: cfg,
       serverFolder: r.kind === "FOLDER" ? serverFolderOf(r.tenant_id, cfg) : null,
-      passwordConfigured: r.kind === "MAILBOX" ? Boolean(process.env[String(cfg.passwordEnv ?? "")]) : null,
+      passwordConfigured: r.kind === "MAILBOX" ? credentialsConfigured(cfg) : null,
+      missingVariables: r.kind === "MAILBOX" ? missingVariablesOf(cfg) : [],
       lastPolledAt: iso(r.last_polled_at), lastError: r.last_error, lastErrorAt: iso(r.last_error_at),
       counts: c, createdAt: new Date(r.created_at).toISOString(),
     };
   });
 }
+
+const parsedMailbox = (cfg: Record<string, unknown>) => mailboxConfigSchema.safeParse(cfg);
+function missingVariablesOf(cfg: Record<string, unknown>): string[] {
+  const parsed = parsedMailbox(cfg);
+  return parsed.success ? missingVariables(parsed.data as MailboxConfig) : [];
+}
+const credentialsConfigured = (cfg: Record<string, unknown>): boolean => parsedMailbox(cfg).success && missingVariablesOf(cfg).length === 0;
 
 /** What this server allows, so the console can say what is available before anybody fills in a form. */
 export function intakeCapabilities() {
@@ -162,6 +171,7 @@ export function intakeCapabilities() {
     enabled: config.INTAKE_ENABLED,
     folderRootConfigured: Boolean(config.INTAKE_FOLDER_ROOT),
     mailboxHosts: config.INTAKE_MAILBOX_HOSTS.split(",").map((h) => h.trim()).filter(Boolean),
+    oauthTokenHosts: config.INTAKE_OAUTH_TOKEN_HOSTS.split(",").map((h) => h.trim()).filter(Boolean),
     pollSeconds: config.INTAKE_POLL_SECONDS,
     stableSeconds: config.INTAKE_STABLE_SECONDS,
     maxFileMb: config.INTAKE_MAX_FILE_MB,
@@ -223,8 +233,9 @@ export function normalizeConfig(tenantId: string, kind: "FOLDER" | "MAILBOX", ra
     throw new IntakeConfigError("ERR-INTAKE-MAILBOX-UNAVAILABLE", "Mailbox intake is not available: the server has no INTAKE_MAILBOX_HOSTS list");
   if (!hostAllowed(parsed.host, config.INTAKE_MAILBOX_HOSTS))
     throw new IntakeConfigError("ERR-INTAKE-HOST-NOT-ALLOWED", `${parsed.host} is not one of the mail servers this system may connect to`);
-  if (!PASSWORD_ENV_PATTERN.test(parsed.passwordEnv))
+  if (parsed.passwordEnv !== undefined && !PASSWORD_ENV_PATTERN.test(parsed.passwordEnv))
     throw new IntakeConfigError("ERR-INTAKE-PASSWORD-VARIABLE", "The password variable name must start with INTAKE_MAILBOX_");
+  if (parsed.authMethod === "OAUTH2") assertOauthTokenUrl(parsed.oauthTokenUrl as string); // throws IntakeConfigError when not allowed
   return { ...parsed, host: parsed.host.toLowerCase() };
 }
 
@@ -438,13 +449,14 @@ export async function testSource(user: CurrentUser, id: string, open: MailboxOpe
     }
   } else {
     const cfg = mailboxConfigSchema.parse(source.config) as MailboxConfig;
-    const password = process.env[cfg.passwordEnv];
-    if (!password) {
-      checks.push({ name: "Password", ok: false, detail: `The server has no value for ${cfg.passwordEnv}. Ask whoever runs the server to set it, then restart the service` });
+    const label = cfg.authMethod === "OAUTH2" ? "Access token" : "Password";
+    const secret = await resolveMailboxSecret(cfg, { fresh: true });
+    if (!secret.ok) {
+      checks.push({ name: label, ok: false, detail: `${secret.problem}. Ask whoever runs the server to put it right, then restart the service` });
     } else {
-      checks.push({ name: "Password", ok: true, detail: `${cfg.passwordEnv} is set on the server` });
+      checks.push({ name: label, ok: true, detail: secret.summary });
       try {
-        const session = await open(cfg, password);
+        const session = await open(cfg, secret.secret);
         try {
           const unread = await session.listUnseen(1000);
           checks.push({ name: "Mailbox", ok: true, detail: `Signed in to ${cfg.host} as ${cfg.user}; ${unread.length} unread message${unread.length === 1 ? "" : "s"} in ${cfg.mailbox}` });
@@ -479,12 +491,12 @@ export async function pollSource(row: SourceRow, options: PollOptions = {}): Pro
       result = await pollFolderSource(source, target, dir, base, { now: options.now });
     } else {
       const cfg = mailboxConfigSchema.parse(source.config) as MailboxConfig;
-      const password = process.env[cfg.passwordEnv];
-      if (!password) {
+      const secret = await resolveMailboxSecret(cfg);
+      if (!secret.ok) {
         result = newPollResult();
-        result.stopped = `The server has no value for ${cfg.passwordEnv}`;
+        result.stopped = secret.problem;
       } else {
-        result = await pollMailboxSource(source, target, cfg, password, options.open ?? openImapSession);
+        result = await pollMailboxSource(source, target, cfg, secret.secret, options.open ?? openImapSession);
       }
     }
   } catch (err) {

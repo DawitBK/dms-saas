@@ -17,6 +17,8 @@ export const INTAKE_LIMITS = {
   mailUser: 255,
   passwordEnv: 100,
   mailFolder: 200,
+  oauthTokenUrl: 300,
+  oauthScope: 300,
 } as const;
 
 /** Extension to MIME type for the formats documents accept (documentValidation.ts's permittedMimeTypes), for a file that arrives with a name only. */
@@ -127,6 +129,9 @@ export const folderConfigSchema = z
   .object({ folder: z.string().trim().min(1).max(INTAKE_LIMITS.folderName) })
   .strict();
 
+const envName = (what: string) =>
+  z.string().trim().max(INTAKE_LIMITS.passwordEnv).regex(PASSWORD_ENV_PATTERN, `${what} must be the name of an environment variable starting INTAKE_MAILBOX_`);
+
 export const mailboxConfigSchema = z
   .object({
     host: z.string().trim().min(1).max(INTAKE_LIMITS.host).regex(HOSTNAME, "Not a valid host name"),
@@ -135,10 +140,33 @@ export const mailboxConfigSchema = z
     /** Accept a certificate the server cannot verify (a private CA or a self-signed one). Off unless the administrator turns it on. */
     allowSelfSignedCertificate: z.boolean().default(false),
     user: z.string().trim().min(1).max(INTAKE_LIMITS.mailUser),
-    passwordEnv: z.string().trim().max(INTAKE_LIMITS.passwordEnv).regex(PASSWORD_ENV_PATTERN, "Must be the name of an environment variable starting INTAKE_MAILBOX_"),
+    /** PASSWORD: a password held in the variable `passwordEnv`. OAUTH2: an access token fetched with the three oauth* variables (Microsoft 365, Gmail). */
+    authMethod: z.enum(["PASSWORD", "OAUTH2"]).default("PASSWORD"),
+    passwordEnv: envName("The password variable").optional(),
+    oauthTokenUrl: z.string().trim().max(INTAKE_LIMITS.oauthTokenUrl).optional(),
+    oauthClientIdEnv: envName("The client id variable").optional(),
+    oauthClientSecretEnv: envName("The client secret variable").optional(),
+    /** With one, the token is asked for by refresh token (a mailbox the user consented to); without, by client credentials (a service identity). */
+    oauthRefreshTokenEnv: envName("The refresh token variable").optional(),
+    oauthScope: z.string().trim().max(INTAKE_LIMITS.oauthScope).regex(/^[\x21-\x7e]+( [\x21-\x7e]+)*$/, "Scopes are separated by single spaces").optional(),
     mailbox: z.string().trim().min(1).max(INTAKE_LIMITS.mailFolder).default("INBOX"),
   })
-  .strict();
+  .strict()
+  .superRefine((c, ctx) => {
+    const need = (field: string, ok: boolean, message: string) => {
+      if (!ok) ctx.addIssue({ code: "custom", path: [field], message });
+    };
+    if (c.authMethod === "OAUTH2") {
+      need("oauthTokenUrl", Boolean(c.oauthTokenUrl), "The token address is required to sign in by access token");
+      need("oauthClientIdEnv", Boolean(c.oauthClientIdEnv), "The client id variable is required to sign in by access token");
+      need("oauthClientSecretEnv", Boolean(c.oauthClientSecretEnv), "The client secret variable is required to sign in by access token");
+      need("passwordEnv", c.passwordEnv === undefined, "A password variable cannot be combined with signing in by access token");
+    } else {
+      need("passwordEnv", Boolean(c.passwordEnv), "The password variable is required");
+      for (const f of ["oauthTokenUrl", "oauthClientIdEnv", "oauthClientSecretEnv", "oauthRefreshTokenEnv", "oauthScope"] as const)
+        need(f, c[f] === undefined, "Only used when signing in by access token");
+    }
+  });
 
 export type FolderConfig = z.infer<typeof folderConfigSchema>;
 export type MailboxConfig = z.infer<typeof mailboxConfigSchema>;

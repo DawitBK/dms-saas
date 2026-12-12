@@ -539,6 +539,9 @@ const envSchema = z.object({
   INTAKE_STABLE_SECONDS: z.coerce.number().int().min(2).max(600).default(10),
   INTAKE_FOLDER_ROOT: z.string().trim().default(""),
   INTAKE_MAILBOX_HOSTS: z.string().trim().default(""),
+  // Comma-separated token servers (host or host:port) a mailbox source signing in by access token (Microsoft 365, Gmail) may POST its client
+  // secret to, for example login.microsoftonline.com,oauth2.googleapis.com. Empty = that way of signing in is unavailable. https only.
+  INTAKE_OAUTH_TOKEN_HOSTS: z.string().trim().default(""),
   // Most files or messages one source handles per poll; the rest wait for the next poll.
   INTAKE_BATCH: z.coerce.number().int().min(1).max(200).default(20),
   // Largest file (or whole e-mail) intake will read into memory; a bigger one is rejected with a reason, never half-read.
@@ -649,7 +652,7 @@ const envSchema = z.object({
   BUSINESS_HOURS_START: z.coerce.number().default(9),
   BUSINESS_HOURS_END: z.coerce.number().default(17),
   // An IANA zone name; an unknown one would make every business-date helper throw at its first use, so it is refused at boot instead.
-  BUSINESS_TIMEZONE: z.string().default("UTC").refine((zone) => { try { new Intl.DateTimeFormat("en-CA", { timeZone: zone }); return true; } catch { return false; } }, "BUSINESS_TIMEZONE must be an IANA time zone name such as UTC"),
+  BUSINESS_TIMEZONE: z.string().default("Etc/GMT-3").refine((zone) => { try { new Intl.DateTimeFormat("en-CA", { timeZone: zone }); return true; } catch { return false; } }, "BUSINESS_TIMEZONE must be an IANA time zone name such as Etc/GMT-3"),
   // First segment of every letter and form reference number (PREFIX/UNIT/DEPT/TYPE/YEAR/SEQ). Existing numbers keep the prefix they were issued with;
   // changing this only affects numbers allocated afterwards.
   REFERENCE_NUMBER_PREFIX: z.string().regex(/^[A-Z0-9]{1,8}$/, "REFERENCE_NUMBER_PREFIX must be 1-8 upper-case letters or digits").default("REF"),

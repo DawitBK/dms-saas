@@ -33,15 +33,16 @@ export interface MailboxSession {
   close(): Promise<void>;
 }
 
-export type MailboxOpener = (cfg: MailboxConfig, password: string) => Promise<MailboxSession>;
+/** `secret` is the password, or (when cfg.authMethod is OAUTH2) the access token already fetched by resolveMailboxSecret(). */
+export type MailboxOpener = (cfg: MailboxConfig, secret: string) => Promise<MailboxSession>;
 
 /** Connect over IMAP and open the mailbox. Throws the library's error; describeMailError() makes it readable. */
-export const openImapSession: MailboxOpener = async (cfg, password) => {
+export const openImapSession: MailboxOpener = async (cfg, secret) => {
   const client = new ImapFlow({
     host: cfg.host,
     port: cfg.port,
     secure: cfg.secure,
-    auth: { user: cfg.user, pass: password },
+    auth: cfg.authMethod === "OAUTH2" ? { user: cfg.user, accessToken: secret } : { user: cfg.user, pass: secret },
     logger: false,
     tls: { rejectUnauthorized: !cfg.allowSelfSignedCertificate },
     connectionTimeout: 15_000,
@@ -86,9 +87,12 @@ export const openImapSession: MailboxOpener = async (cfg, password) => {
 };
 
 /** A mail-server failure in words an administrator can act on. */
-export function describeMailError(err: unknown, cfg: Pick<MailboxConfig, "host" | "port" | "user">): string {
+export function describeMailError(err: unknown, cfg: Pick<MailboxConfig, "host" | "port" | "user"> & { authMethod?: "PASSWORD" | "OAUTH2" }): string {
   const e = err as { code?: string; authenticationFailed?: boolean; responseText?: string; message?: string };
-  if (e?.authenticationFailed) return `The mailbox refused the user name or password for ${cfg.user}${e.responseText ? ` (${e.responseText})` : ""}`;
+  if (e?.authenticationFailed) {
+    const what = cfg.authMethod === "OAUTH2" ? "access token (the mailbox may not be allowed for this application, or the user name is wrong)" : "user name or password";
+    return `The mailbox refused the ${what} for ${cfg.user}${e.responseText ? ` (${e.responseText})` : ""}`;
+  }
   switch (e?.code) {
     case "ECONNREFUSED": return `Nothing is listening at ${cfg.host}:${cfg.port}`;
     case "ENOTFOUND": case "EAI_AGAIN": return `The host name ${cfg.host} cannot be found`;

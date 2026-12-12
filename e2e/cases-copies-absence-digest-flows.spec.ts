@@ -58,6 +58,52 @@ const runScript = (script: string, ...args: string[]) =>
   execSync(`npx tsx test-scripts/${script} ${args.join(' ')}`, { cwd: BACKEND, encoding: 'utf8', env: { ...process.env, NODE_ENV: 'development' } });
 const lastJson = (out: string, tag: string) => JSON.parse(out.split('\n').find((l) => l.startsWith(`${tag} `))!.slice(tag.length + 1));
 
+/** Approve a submitted-or-draft letter, sign it and return the id of the letter of record, ready for the registry to dispatch. */
+async function signLetterForDispatch(id: string, author: ApiSession): Promise<string> {
+  const head = await as('fin.head');
+  const submitted = unwrap(await post(author, `/letters/${id}/submit`, { steps: [{ stepType: 'APPROVE', assignedUserId: head.user.id }] }));
+  await post(head, `/letters/${id}/steps/${(submitted.approvalSteps as any[]).find((x) => x.status === 'PENDING').id}/decision`, { decision: 'APPROVE', comment: 'approved' });
+  const signer = await as('fin.approver');
+  await post(author, `/letters/${id}/initiate-signing`, { signatory: { assignedUserId: signer.user.id } });
+  const pending = unwrap(await get(author, `/letters/${id}`));
+  const request = ((await apiGet(signer, `/documents/${pending.documentId ?? pending.document?.id}/signing`)).data as any[])[0];
+  const full = (await apiGet(signer, `/signing/${request.id}`)).data;
+  const fieldId = (full.fields ?? [])[0]?.id;
+  await post(signer, `/signing/${request.id}/recipients/${full.recipients.find((r: any) => r.dmsUserId === signer.user.id).id}/sign`, {
+    fieldValues: fieldId ? [{ fieldId, value: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' }] : [],
+  });
+  return (unwrap(await get(author, `/letters/${id}`)).documentId ?? pending.documentId ?? pending.document?.id) as string;
+}
+
+// ---- the mail catcher. The legs below the queue (the worker's mail job and the API's outbox poll) are only provable against a real SMTP
+// server, so these tests use MailHog (the dev compose file's `mailhog`, SMTP 1025, API 8025; the same server DMS/backend/.env.development
+// points at) and skip themselves when it is not there. They search by "containing" so they hold with or without EMAIL_REDIRECT_TO.
+const MAILHOG = process.env.E2E_MAILHOG_URL ?? 'http://localhost:8025';
+type Caught = { ID: string; Content: { Headers: Record<string, string[]> }; Raw: { Data: string } };
+async function mailCatcherUp(): Promise<boolean> {
+  try { return (await fetch(`${MAILHOG}/api/v2/messages?limit=1`)).ok; } catch { return false; }
+}
+async function mailContaining(text: string): Promise<Caught[]> {
+  const res = await fetch(`${MAILHOG}/api/v2/search?kind=containing&query=${encodeURIComponent(text)}&limit=50`);
+  return ((await res.json()) as { items: Caught[] }).items ?? [];
+}
+/** Poll until a message containing `text` that also satisfies `accept` has arrived; throws with what did arrive. */
+async function waitForMail(text: string, accept: (m: Caught) => boolean = () => true, timeoutMs = 60_000): Promise<Caught> {
+  const until = Date.now() + timeoutMs;
+  let seen: Caught[] = [];
+  while (Date.now() < until) {
+    seen = await mailContaining(text);
+    const hit = seen.find(accept);
+    if (hit) return hit;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  throw new Error(`no matching e-mail containing "${text}" arrived in ${timeoutMs / 1000}s; subjects seen: ${JSON.stringify(seen.map((m) => m.Content.Headers.Subject?.[0]))}`);
+}
+const subjectOf = (m: Caught) => (m.Content.Headers.Subject?.[0] ?? '');
+/** The raw message with quoted-printable undone, so wording can be searched whatever the line breaks did to it. */
+const readable = (m: Caught) => m.Raw.Data.replace(/=\r?\n/g, '').replace(/=([0-9A-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+let mailUp = false;
+
 async function hqFinance(s: ApiSession) {
   const orgUnits = (await apiGet(s, '/org-units')).data as { id: string; code: string }[];
   const departments = (await apiGet(s, '/departments')).data as { id: string; code: string; orgUnitId: string }[];
@@ -171,20 +217,8 @@ test.describe.serial('copies of a letter are delivered once, on dispatch', () =>
     for (const who of [insider, listed, stranger]) expect((await get(who, `/letters/${id}`, false)).status).toBeGreaterThanOrEqual(400);
 
     // approve -> sign -> dispatch, as lifecycle.spec.ts does it
-    const head = await as('fin.head');
-    const submitted = unwrap(await post(author, `/letters/${id}/submit`, { steps: [{ stepType: 'APPROVE', assignedUserId: head.user.id }] }));
-    await post(head, `/letters/${id}/steps/${(submitted.approvalSteps as any[]).find((x) => x.status === 'PENDING').id}/decision`, { decision: 'APPROVE', comment: 'approved' });
-    const signer = await as('fin.approver');
-    await post(author, `/letters/${id}/initiate-signing`, { signatory: { assignedUserId: signer.user.id } });
-    const pending = unwrap(await get(author, `/letters/${id}`));
-    const request = ((await apiGet(signer, `/documents/${pending.documentId ?? pending.document?.id}/signing`)).data as any[])[0];
-    const full = (await apiGet(signer, `/signing/${request.id}`)).data;
-    const fieldId = (full.fields ?? [])[0]?.id;
-    await post(signer, `/signing/${request.id}/recipients/${full.recipients.find((r: any) => r.dmsUserId === signer.user.id).id}/sign`, {
-      fieldValues: fieldId ? [{ fieldId, value: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' }] : [],
-    });
+    const recordDocId = await signLetterForDispatch(id, author);
     // The letter of record exists now, and the two inside readers still cannot open it: a copy is sent on dispatch, not before.
-    const recordDocId = (unwrap(await get(author, `/letters/${id}`)).documentId ?? pending.documentId ?? pending.document?.id) as string;
     expect(recordDocId).toBeTruthy();
     for (const who of [insider, listed]) expect((await get(who, `/documents/${recordDocId}`, false)).status).toBeGreaterThanOrEqual(400);
     const records = await as('records');
@@ -216,6 +250,40 @@ test.describe.serial('copies of a letter are delivered once, on dispatch', () =>
     }
     const rows = await sql("SELECT count(*)::int AS n FROM audit_logs WHERE event_type = 'LETTER_COPIES_SENT' AND action_details LIKE $1", [`%${id}%`]);
     expect(rows[0].n, 'a repeat dispatch has nothing left to send, so it writes no second copy-sent row').toBe(1);
+  });
+});
+
+// ------------------------------------------------------------------------------------------------------------------------------------------
+test.describe.serial('the e-mails of a dispatched letter really arrive (needs MailHog, the API outbox poll and the worker)', () => {
+  test.beforeAll(async () => { mailUp = await mailCatcherUp(); });
+  test.beforeEach(() => { test.skip(!mailUp, `no mail catcher at ${MAILHOG} (docker compose -f docker-compose.dev.yml up -d mailhog)`); });
+
+  test('the correspondent, the outside copy (with the letter attached) and the inside copy each get their mail', async () => {
+    const subject = `${RUN} letter by mail`;
+    const outsideCopy = `copy-${RUN}@example.com`;
+    const correspondent = `corr-${RUN}@example.com`;
+    const { id, author } = await letter('fin.staff1', subject);
+    const insider = await as('hr.staff');
+    await put(author, `/letters/${id}/cc`, { recipients: [{ userId: insider.user.id }, { name: 'Outside Copy', email: outsideCopy }] });
+    await signLetterForDispatch(id, author);
+    const dispatch = await post(await as('records'), `/letters/${id}/dispatches`, { channel: 'EMAIL', recipientName: 'Flow Correspondent', recipientAddress: correspondent });
+    expect(dispatch.status).toBeLessThan(400);
+
+    const main = await waitForMail(correspondent);
+    expect(readable(main)).toMatch(/received official correspondence/);
+    expect(readable(main), 'the letter itself is attached').toMatch(/Content-Disposition: attachment;[^]*?\.pdf/i);
+
+    const copy = await waitForMail(outsideCopy);
+    expect(subjectOf(copy)).toContain(subject);
+    expect(readable(copy), 'says it is a copy, and to whom the letter was addressed').toMatch(/copied on official correspondence[^]*Flow Correspondent|a copy of the letter below, addressed to Flow Correspondent/);
+    expect(readable(copy), 'the outside copy carries the letter').toMatch(/Content-Disposition: attachment;[^]*?\.pdf/i);
+
+    const inside = await waitForMail(email('hr.staff'), (m) => readable(m).includes(RUN));
+    expect(subjectOf(inside)).toMatch(/^\[DMS\]/);
+    // Once each: a second dispatch of the same letter mails no copy again.
+    await post(await as('records'), `/letters/${id}/dispatches`, { channel: 'EMAIL', recipientName: 'Flow Correspondent', recipientAddress: correspondent }, false);
+    await new Promise((r) => setTimeout(r, 8000));
+    expect((await mailContaining(outsideCopy)).filter((m) => subjectOf(m).includes(subject)), 'the outside copy is mailed once').toHaveLength(1);
   });
 });
 
@@ -295,7 +363,7 @@ test.describe.serial('out-of-office hands waiting steps to the stand-in', () => 
 
 // ------------------------------------------------------------------------------------------------------------------------------------------
 test.describe.serial('the daily digest', () => {
-  // About two months ahead, a Monday-to-Friday, 09:00 on the business clock (UTC, UTC+3, no daylight saving).
+  // About two months ahead, a Monday-to-Friday, 09:00 on the business clock (Etc/GMT-3, UTC+3, no daylight saving).
   const offset = 40 + (Date.now() % 300);
   let day = businessDay(offset);
   while ([0, 6].includes(new Date(`${day}T12:00:00Z`).getUTCDay())) day = businessDay(offset + (new Date(`${day}T12:00:00Z`).getUTCDay() === 6 ? 2 : 1));
@@ -350,5 +418,15 @@ test.describe.serial('the daily digest', () => {
     const again = lastJson(runScript('run-daily-digest.ts', 'qa-lab', inWindow), 'DIGEST');
     expect(again.sent).toBe(0);
     expect((await notificationsOf(waiting)).filter((n) => n.type === 'DAILY_DIGEST' && n.createdAt >= startedAt)).toHaveLength(1);
+  });
+
+  test('the digest e-mail really arrives for the person with work waiting, and never for the one who turned it off', async () => {
+    mailUp = await mailCatcherUp();
+    test.skip(!mailUp, `no mail catcher at ${MAILHOG}`);
+    const sent = await waitForMail(waiting.user.email ?? email('fin.approver'), (m) => /waiting on you/.test(readable(m)) && /^\[DMS\]/.test(subjectOf(m)));
+    expect(readable(sent)).toMatch(/Open My Work/);
+    expect(readable(sent)).toMatch(/You can turn this summary off under Settings, Notifications/);
+    const toOptedOut = (await mailContaining(optedOut.user.email ?? email('fin.head'))).filter((m) => /waiting on you/.test(readable(m)) && new Date(m.Content.Headers.Date?.[0] ?? 0).toISOString() >= startedAt);
+    expect(toOptedOut, 'no digest mail for a person who turned it off').toHaveLength(0);
   });
 });
