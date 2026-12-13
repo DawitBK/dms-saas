@@ -26,6 +26,7 @@ import { PERMISSIONS, type Permission } from "../../config/permissions.js";
 import { getStorageAnalytics } from "./storage.service.js";
 import { getDetailVisibleDocumentIds } from "../documents/documents.service.js";
 import type { AuthenticatedUser } from "../../shared/auth.js";
+import { businessDate } from "../../shared/businessTime.js";
 
 export interface DashboardFilters {
   from?: string | null;
@@ -93,7 +94,7 @@ export async function getDashboard(
   const permissions = user.permissions;
   const departmentId = sanitizeUuid(filters.departmentId);
   const documentTypeId = sanitizeUuid(filters.documentTypeId);
-  const to = sanitizeDate(filters.to) ?? new Date().toISOString().slice(0, 10);
+  const to = sanitizeDate(filters.to) ?? businessDate();
   const from = sanitizeDate(filters.from) ?? addDays(to, -DEFAULT_RANGE_DAYS);
 
   // Previous period of equal length, immediately preceding `from` — used for

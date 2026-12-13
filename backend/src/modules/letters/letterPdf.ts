@@ -19,6 +19,7 @@ import fontkit from '@pdf-lib/fontkit';
 import QRCode from 'qrcode';
 import sharp from 'sharp';
 import { logger } from '../../core/logger.js';
+import { businessDate } from '../../shared/businessTime.js';
 import { parseLetterBody } from './letterBodyDoc.js';
 import { drawLetterBodyDoc, type ImageResolver } from './letterBodyPdfRenderer.js';
 
@@ -39,6 +40,8 @@ export type LetterPdfInput = {
   correspondentLocation?: string | null;
   signatoryName: string;
   signatoryTitle: string;
+  /** The "CC:" line (formatCcLine): who is sent a copy. Printed after the signature block; null/absent prints nothing. */
+  ccLine?: string | null;
   /** The signature to draw above the signatory's name, as a PNG/JPEG data URL.
    *
    *  Sourced from the E-SIGNING CEREMONY that signed this letter — the mark the
@@ -427,6 +430,39 @@ async function embedSignatureImage(pdf: PDFDocument, dataUrl: string) {
  *  (a wrapped line has no visible reason to end mid-space, and dropping it
  *  keeps this content-preserving change from ever making a line WIDER than
  *  the old behavior would have). */
+/** What the "CC:" block needs from a renderer: its fonts, its page cursor and how to start the next page. */
+type CcDrawContext = {
+  fonts: Awaited<ReturnType<typeof embedLetterFonts>>;
+  contentW: number;
+  lineBreakY: number;
+  getPage: () => import('pdf-lib').PDFPage;
+  getY: () => number;
+  setY: (y: number) => void;
+  newPage: () => void;
+};
+
+/** Draw "CC: name; name (organisation)" at the cursor, wrapped to the margins, starting a new page rather than running into the footer. */
+function drawCcBlock(ctx: CcDrawContext, ccLine: string | null | undefined): void {
+  if (!ccLine) return;
+  const SIZE = 10;
+  const STEP = 13;
+  const label = ctx.fonts.prepare('CC:', true);
+  const labelW = label.font.widthOfTextAtSize(label.text, SIZE) + 4;
+  const value = ctx.fonts.prepare(ccLine, false);
+  const lines = wrapLine(value.text, value.font, SIZE, ctx.contentW - labelW);
+  ctx.setY(ctx.getY() - 10);
+  // Keep a short block together; a long one simply continues on the next page.
+  if (ctx.getY() < ctx.lineBreakY + STEP * Math.min(lines.length, 3)) ctx.newPage();
+  lines.forEach((line, i) => {
+    if (ctx.getY() < ctx.lineBreakY) ctx.newPage();
+    const page = ctx.getPage();
+    const y = ctx.getY();
+    if (i === 0) page.drawText(label.text, { x: MARGIN, y, size: SIZE, font: label.font, color: rgb(0.1, 0.1, 0.1) });
+    page.drawText(line, { x: MARGIN + labelW, y, size: SIZE, font: value.font, color: rgb(0.1, 0.1, 0.1) });
+    ctx.setY(y - STEP);
+  });
+}
+
 function wrapLine(text: string, font: PDFFont, size: number, maxWidth: number): string[] {
   const tokens = text.match(/\S+|[ \t]+/g) ?? [];
   if (!tokens.length) return [''];
@@ -563,7 +599,7 @@ export async function generateLetterPdf(input: LetterPdfInput): Promise<Buffer> 
   // internal use only; a recipient outside the org has no use for it and it
   // shouldn't be visible on correspondence that leaves the building.
   drawRightAligned(`Ref: ${input.referenceNumber}`, y, { bold: true });
-  drawRightAligned(`Date: ${input.approvedAt.toISOString().slice(0, 10)}`, y - LINE_H);
+  drawRightAligned(`Date: ${businessDate(input.approvedAt)}`, y - LINE_H);
   y -= LINE_H * 2 + 16;
 
   // ── Recipient ── "To: <person>" inline (matching a real Example Corp
@@ -659,6 +695,12 @@ export async function generateLetterPdf(input: LetterPdfInput): Promise<Buffer> 
     }
   }
 
+  // ── Copy to (CC) ── after the signature block, so it reads as the letter's closing line, exactly where the signable draft puts it.
+  drawCcBlock(
+    { fonts, contentW, lineBreakY: layout.lineBreakY, getPage: () => page, getY: () => y, setY: (v) => { y = v; }, newPage },
+    input.ccLine,
+  );
+
   // ── QR + verification footer (bottom of the last page) ── positioned by
   // layout (resolveLetterLayout) so it never overlaps the artwork's own
   // footer band when one is present. The reference/verify sentence sits
@@ -689,6 +731,8 @@ export type LetterSignableDraftInput = {
   correspondent: string | null;
   correspondentOrganization: string | null;
   correspondentLocation?: string | null;
+  /** See LetterPdfInput.ccLine. The signatory signs a draft that already prints it, so the record never differs from what was signed. */
+  ccLine?: string | null;
   /** See LetterPdfInput.resolveBodyImage. */
   resolveBodyImage?: ImageResolver;
 };
@@ -888,6 +932,14 @@ export async function generateLetterSignableDraft(
     pageNumber, x: MARGIN, y: fieldY, width: fieldWidth, height: fieldHeight,
   };
 
+  // ── Copy to (CC) ── below the signing area (the field itself is recorded above, so nothing printed here can move it).
+  // The signatory signs a draft that already carries the copy list, and the letter of record repeats it unchanged.
+  y = fieldY - 3 - 16;
+  drawCcBlock(
+    { fonts, contentW, lineBreakY: layout.lineBreakY, getPage: () => page, getY: () => y, setY: (v) => { y = v; }, newPage },
+    input.ccLine,
+  );
+
   const bytes = await pdf.save();
   return { pdf: Buffer.from(bytes), signatureField, blockPages };
 }
@@ -1006,7 +1058,7 @@ export async function generateLetterCoverSheet(input: LetterCoverSheetInput): Pr
   y -= 8;
   drawText(`Direction: ${input.direction === 'OUTGOING' ? 'Outgoing' : 'Incoming'}`);
   drawText(`Ref. No.: ${input.referenceNumber}`, { bold: true });
-  drawText(`Date filed: ${input.stampedAt.toISOString().slice(0, 10)}`);
+  drawText(`Date filed: ${businessDate(input.stampedAt)}`);
   if (input.departmentName) drawText(`Department: ${input.departmentName}`);
   // Classification stays internal-only (letters.confidentiality) — not
   // printed, same as generateLetterPdf.

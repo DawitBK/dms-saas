@@ -28,7 +28,7 @@ import {
   downloadLetterAttachment,
   downloadLetterCoverSheet,
   downloadLetterPdf,
-  getLetter,
+  getLetterDetail,
   getLetterByDocumentId,
   getLetterRevisionBody,
   getLetterThread,
@@ -48,6 +48,14 @@ import {
   verifyLetter,
 } from './letters.service.js';
 import { downloadLetterBodyImage, uploadLetterBodyImage } from './letterBodyImages.service.js';
+import {
+  createDistributionList,
+  deleteDistributionList,
+  listDistributionLists,
+  searchCcCandidates,
+  setLetterCc,
+  updateDistributionList,
+} from './letterCc.service.js';
 
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 const upload = multer({
@@ -237,11 +245,53 @@ lettersRoutes.get(
   }),
 );
 
+// Copy-to (CC): people who can be copied, and the registry's distribution lists. Registered BEFORE /:id so the literal segments are not read as ids.
+lettersRoutes.get(
+  '/cc-candidates',
+  requirePermission(PERMISSIONS.LETTER_CREATE),
+  asyncHandler(async (req, res) => {
+    res.json({ data: await searchCcCandidates(req.user!, String(req.query.q ?? '')) });
+  }),
+);
+
+lettersRoutes.get(
+  '/distribution-lists',
+  requirePermission(PERMISSIONS.LETTER_CREATE),
+  asyncHandler(async (req, res) => {
+    res.json({ data: await listDistributionLists(req.user!.tenantId) });
+  }),
+);
+
+lettersRoutes.post(
+  '/distribution-lists',
+  requirePermission(PERMISSIONS.LETTER_REGISTER),
+  asyncHandler(async (req, res) => {
+    res.status(201).json({ data: await createDistributionList(req.user!, req.body) });
+  }),
+);
+
+lettersRoutes.put(
+  '/distribution-lists/:listId',
+  requirePermission(PERMISSIONS.LETTER_REGISTER),
+  asyncHandler(async (req, res) => {
+    res.json({ data: await updateDistributionList(req.user!, String(req.params.listId), req.body) });
+  }),
+);
+
+lettersRoutes.delete(
+  '/distribution-lists/:listId',
+  requirePermission(PERMISSIONS.LETTER_REGISTER),
+  asyncHandler(async (req, res) => {
+    await deleteDistributionList(req.user!, String(req.params.listId));
+    res.status(204).end();
+  }),
+);
+
 lettersRoutes.get(
   '/:id',
   requirePermission(PERMISSIONS.LETTER_READ),
   asyncHandler(async (req, res) => {
-    const letter = await getLetter(String(req.params.id), req.user!);
+    const letter = await getLetterDetail(String(req.params.id), req.user!);
     res.json({ data: letter });
   }),
 );
@@ -259,6 +309,15 @@ lettersRoutes.get(
     }
     const revision = await getLetterRevisionBody(String(req.params.id), revisionNo, req.user!);
     res.json({ data: revision });
+  }),
+);
+
+// Replace the letter's copy-to list (the drafter, while it is a draft or returned).
+lettersRoutes.put(
+  '/:id/cc',
+  requirePermission(PERMISSIONS.LETTER_CREATE),
+  asyncHandler(async (req, res) => {
+    res.json({ data: await setLetterCc(String(req.params.id), req.body, req.user!) });
   }),
 );
 

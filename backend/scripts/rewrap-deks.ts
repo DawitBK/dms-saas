@@ -30,6 +30,7 @@ import { parseDevKekId, buildDevKekId } from "../src/infrastructure/vault/VaultS
 import { resolveVaultBackend } from "../src/config/env.js";
 import { config } from "../src/config/env.js";
 import { logger } from "../src/core/logger.js";
+import { beginDestructive, GuardRefusal, targetFromConfig } from "./lib/destructiveGuard.js";
 
 const BATCH_SIZE = 50;
 
@@ -169,7 +170,16 @@ async function rewrapDeks(execute: boolean, onlyId?: string): Promise<void> {
     return;
   }
 
-  if (!execute) {
+  // The shared destructive-operation guard (scripts/lib/destructiveGuard.ts). A rewrap overwrites the wrapped key of every document: a mistake or a half-run
+  // leaves files that cannot be opened. Dry run unless --execute; in mirror/production it also needs I_UNDERSTAND_THIS_DESTROYS=<database name> and a
+  // verified pg_dump newer than 24 hours (or --dump-first).
+  const guard = await beginDestructive({
+    script: "rewrap-deks",
+    what: "overwrites the wrapped encryption key (document_deks) of every pending document",
+    connection: targetFromConfig(config),
+    willDie: [{ label: "document_deks (wrapped key overwritten)", count: totalPending }],
+  });
+  if (!guard.execute) {
     console.log("To perform the rewrap, run with --execute flag:");
     console.log("  npm run rewrap-deks -- --execute");
     return;
@@ -197,6 +207,8 @@ async function rewrapDeks(execute: boolean, onlyId?: string): Promise<void> {
   console.log(`Total rewrapped: ${totalProcessed}`);
   console.log(`Failed: ${totalFailed}`);
 
+  await guard.finish();
+
   if (totalFailed > 0) {
     console.log("\n⚠ Some rows failed to rewrap. Check logs, fix the underlying issue, then re-run — already-rewrapped rows are skipped automatically.");
   }
@@ -221,6 +233,11 @@ async function main() {
     await sequelize.close();
     process.exit(0);
   } catch (error) {
+    if (error instanceof GuardRefusal) {
+      console.error(`\n  ${error.message}\n`);
+      await sequelize.close().catch(() => undefined);
+      process.exit(error.exitCode);
+    }
     logger.error({ error }, "Rewrap failed");
     await sequelize.close();
     process.exit(1);

@@ -6,7 +6,8 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { ArrowLeft, Eye, FileUp, Paperclip, RefreshCw, Send, X } from 'lucide-react';
 import Link from 'next/link';
-import { addLetterAttachment, createLetter, createScannedLetter, listOrgUnits, previewLetterPdf } from '../../../../features/letters/api';
+import { addLetterAttachment, createLetter, createScannedLetter, listOrgUnits, previewLetterPdf, setLetterCc } from '../../../../features/letters/api';
+import { LetterCcEditor, toEntries, type CcItem } from '../../../../features/letters/LetterCcEditor';
 import { listDepartments } from '../../../../features/documents/api';
 import { PageHeader } from '../../../../shared/components/PageHeader';
 import { RequirePermission } from '../../../../shared/components/RequirePermission';
@@ -47,6 +48,9 @@ export default function NewLetterPage() {
   // off a letterId, which doesn't exist until then). COMPOSED mode only —
   // a SCANNED letter's uploaded file already IS its content.
   const [pendingAttachments, setPendingAttachments] = useState<File[]>([]);
+  // Who is copied (CC). Saved right after the draft exists (it hangs off the letter id) and printed on the preview below.
+  const [cc, setCc] = useState<CcItem[]>([]);
+  const ccKey = JSON.stringify(toEntries(cc));
   const [error, setError] = useState<string | null>(null);
 
   // staleTime dropped from 300_000 (5 min) — see useMyDepartments for why:
@@ -130,7 +134,7 @@ export default function NewLetterPage() {
   // set synchronously in the effect (react-hooks/set-state-in-effect); the
   // debounced render request itself stays an effect.
   useResetOnChange(
-    [form.orgUnitId, form.departmentId, form.subject, form.bodyHtml, form.correspondent, form.correspondentOrganization, form.correspondentLocation],
+    [form.orgUnitId, form.departmentId, form.subject, form.bodyHtml, form.correspondent, form.correspondentOrganization, form.correspondentLocation, ccKey],
     () => {
       setPreviewError(null);
       setPreviewLoading(canPreview);
@@ -150,6 +154,7 @@ export default function NewLetterPage() {
           correspondent: form.correspondent || undefined,
           correspondentOrganization: form.correspondentOrganization || undefined,
           correspondentLocation: form.correspondentLocation || undefined,
+          ccRecipients: cc.length > 0 ? toEntries(cc) : undefined,
         });
         if (cancelled) return;
         const url = URL.createObjectURL(blob);
@@ -168,7 +173,7 @@ export default function NewLetterPage() {
       clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form.orgUnitId, form.departmentId, form.subject, form.bodyHtml, form.correspondent, form.correspondentOrganization, form.correspondentLocation]);
+  }, [form.orgUnitId, form.departmentId, form.subject, form.bodyHtml, form.correspondent, form.correspondentOrganization, form.correspondentLocation, ccKey]);
 
   useEffect(() => {
     return () => {
@@ -214,6 +219,14 @@ export default function NewLetterPage() {
       // upload path) — tally it across the primary file and every attachment
       // so a batch of several files doesn't hide one that wasn't scanned.
       let unscannedCount = res.data.warnings?.includes('WARN-UNSCANNED') ? 1 : 0;
+      let ccFailed = false;
+      if (cc.length > 0) {
+        try {
+          await setLetterCc(res.data.id, toEntries(cc));
+        } catch {
+          ccFailed = true;
+        }
+      }
       if (pendingAttachments.length > 0) {
         let failed = 0;
         for (const file of pendingAttachments) {
@@ -229,6 +242,7 @@ export default function NewLetterPage() {
       } else {
         toast.success('Draft saved');
       }
+      if (ccFailed) toast.error('Draft saved, but the copy list could not be saved — add it from the letter page');
       if (unscannedCount > 0) {
         toast(
           `${unscannedCount === 1 ? 'One file' : `${unscannedCount} files`} could not be scanned for viruses — allowed through and flagged for review.`,
@@ -475,6 +489,8 @@ export default function NewLetterPage() {
                 </p>
               </label>
             )}
+
+            <LetterCcEditor value={cc} onChange={setCc} />
 
             <div className="flex justify-end gap-2">
               <Link href="/dashboard/letters" className="ui-btn ui-btn-secondary">Cancel</Link>

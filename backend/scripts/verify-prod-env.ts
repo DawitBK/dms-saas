@@ -42,11 +42,13 @@ console.log("DMS production environment verification");
 console.log("=======================================");
 console.log("");
 
-if (config.NODE_ENV !== "production") {
+// "mirror" is the production-shaped mode the prod mirror runs in (env.ts treats it identically to production for every boot guard), and
+// `npm run env:verify:mirror` loads .env.mirror for it; it used to be refused here, so the mirror's configuration could not be checked.
+if (config.NODE_ENV !== "production" && config.NODE_ENV !== "mirror") {
   console.error(
-    `REFUSING TO REPORT: NODE_ENV resolved to "${config.NODE_ENV}", not "production".\n` +
+    `REFUSING TO REPORT: NODE_ENV resolved to "${config.NODE_ENV}", not "production" (or "mirror").\n` +
       "Run this through the production launcher so the right env file is loaded:\n" +
-      "    npm run env:verify:prod\n" +
+      "    npm run env:verify:prod   (or env:verify:mirror for the mirror)\n" +
       "Running the underlying script directly (tsx scripts/verify-prod-env.ts) loads the\n" +
       "DEVELOPMENT .env and would tell you nothing about the production configuration.",
   );

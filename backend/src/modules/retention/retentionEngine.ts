@@ -9,30 +9,57 @@
 // policy updates, and legal-hold release.
 
 import type { Transaction } from "sequelize";
-import { Op } from "sequelize";
+import { Op, QueryTypes } from "sequelize";
 import {
   Document,
   RetentionApplication,
   RetentionPolicy,
+  sequelize,
 } from "../../infrastructure/database/index.js";
 
 /** Resolve the date a policy's retention clock starts from, per its
- *  triggerEvent (D11: creation, archive, and document-date triggers are live;
- *  case/matter-closed awaits a case concept):
+ *  triggerEvent (D11: creation, archive, document-date and case-closed
+ *  triggers are all live):
  *  - ARCHIVE-based events → archivedAt (null until the document is archived,
  *    which correctly leaves the clock unstarted);
+ *  - CASE events (CASE_CLOSED, "Case closed", "Matter closure") → the day the
+ *    document's case was closed (`caseClosedAt`; null while the document is in
+ *    no case or its case is still open, which leaves the clock unstarted
+ *    exactly like an unarchived document);
  *  - DOCUMENT_DATE → the date on the document itself;
  *  - everything else (CREATION, TRANSACTION_DATE, CONTRACT_COMPLETION,
  *    EMPLOYEE_TERMINATION, AUDIT_COMPLETION, …) → the uploader-supplied
  *    retentionTriggerDate ("when the trigger event happened"), falling back
  *    to system creation time. */
-function retentionBaseDate(policy: RetentionPolicy, doc: Document): Date | null {
+export function retentionBaseDate(
+  policy: Pick<RetentionPolicy, "triggerEvent">,
+  doc: Pick<Document, "archivedAt" | "documentDate" | "retentionTriggerDate" | "createdAt">,
+  caseClosedAt: Date | null = null,
+): Date | null {
   const trigger = (policy.triggerEvent ?? "").toUpperCase();
   if (trigger.includes("ARCHIVE")) return doc.archivedAt ?? null;
+  if (isCaseTrigger(trigger)) return caseClosedAt;
   if (trigger === "DOCUMENT_DATE") {
     return doc.documentDate ?? doc.retentionTriggerDate ?? doc.createdAt;
   }
   return doc.retentionTriggerDate ?? doc.createdAt;
+}
+
+/** True for a trigger event that means "when the case / matter is closed" (the console offers CASE_CLOSED; older free-text entries such as
+ *  "Matter closure" or "Case closed" count too). */
+export function isCaseTrigger(triggerEvent: string | null | undefined): boolean {
+  const t = (triggerEvent ?? "").toUpperCase();
+  return /(^|[^A-Z])(CASE|MATTER)([^A-Z]|$)/.test(t);
+}
+
+/** The day the document's case was closed, or null when it is in no case or the case is still open. Read with a plain query because the
+ *  column lives outside the Document model (a case is the only thing that sets it). */
+async function loadCaseClosedAt(documentId: string, transaction?: Transaction): Promise<Date | null> {
+  const rows = await sequelize.query<{ closed_at: Date | null }>(
+    "SELECT c.closed_at FROM documents d INNER JOIN cases c ON c.id = d.case_id WHERE d.id = :documentId AND c.status = 'CLOSED'",
+    { replacements: { documentId }, type: QueryTypes.SELECT, transaction },
+  );
+  return rows[0]?.closed_at ? new Date(rows[0].closed_at) : null;
 }
 
 /** Compute and persist `disposalEligibleDate` for a document from its
@@ -53,8 +80,9 @@ export async function applyRetention(documentId: string, transaction?: Transacti
   // No usable clock: permanent retention, no policy, or an archive-triggered
   // policy on a not-yet-archived document. Clear the eligibility date and any
   // stale un-authorized warning rows.
+  const caseClosedAt = policy && isCaseTrigger(policy.triggerEvent) ? await loadCaseClosedAt(documentId, transaction) : null;
   const base = policy && !policy.isPermanent && policy.retentionYears
-    ? retentionBaseDate(policy, doc)
+    ? retentionBaseDate(policy, doc, caseClosedAt)
     : null;
   if (!policy || policy.isPermanent || !policy.retentionYears || !base) {
     if (doc.disposalEligibleDate !== null) {

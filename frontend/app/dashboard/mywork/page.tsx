@@ -10,6 +10,7 @@ import { useQuery } from '@tanstack/react-query';
 import { CheckSquare, FileSignature, Inbox, Mail, ShieldCheck } from 'lucide-react';
 import { getMyWork } from '../../../features/approvals/api';
 import { MyWorkSignatureItem } from '../../../features/approvals/MyWorkSignatureItem';
+import { OutOfOfficeBanner } from '../../../features/absences/OutOfOfficeBanner';
 import { TopBar } from '../../../shared/components/TopBar';
 import { PageHeader } from '../../../shared/components/PageHeader';
 import { EmptyState } from '../../../shared/components/EmptyState';
@@ -71,6 +72,8 @@ export default function MyWorkPage() {
       />
       <div className="flex-1 overflow-y-auto min-h-0 p-6">
         <PageHeader title="My Work" subtitle="Everything waiting on you — approvals, signatures, audits, and assigned correspondence" />
+
+        <OutOfOfficeBanner />
 
         {!isLoading && total === 0 && (
           <EmptyState icon={Inbox} title="All clear" description="Nothing is waiting on you right now." />

@@ -251,7 +251,7 @@ async function main() {
   // production or the production-parity mirror by accident: `npm run db:seed:core:prod` reads
   // like a setup command and would otherwise just run. (This guard was removed 2026-07-31 so
   // demo accounts could sign in on the live box; that need ended 2026-10-04 with SSO-only
-  // sign-in, and the demo data is cleaned out by scripts/cleanup-seed-data.ts.)
+  // sign-in, and the demo data is cleaned out by scripts/delete-seed-data.ts.)
   //
   // Use `npm run db:seed:reference:prod` for reference data only. To seed demo data into a
   // non-development database anyway, name that database: I_UNDERSTAND_THIS_SEEDS_DEMO_DATA=<db>.

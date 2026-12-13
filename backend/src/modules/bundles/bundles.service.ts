@@ -32,6 +32,7 @@ import { grantDefaultDocumentAcl } from '../documents/documents.service.js';
 import { writeAuditLog } from '../audit/audit.service.js';
 import { AUDIT_EVENTS } from '../audit/auditEvents.js';
 import { runInTransaction } from '../../shared/transaction.js';
+import { businessDateKey, businessDateTime } from '../../shared/businessTime.js';
 
 const docInclude = [
   { model: DocumentVersion, as: 'versions', separate: true, order: [['createdAt', 'DESC']] as const },
@@ -404,7 +405,7 @@ async function addCoverPage(pdf: PDFDocument, title: string, subtitle: string) {
 
 async function buildCompiledPdf(bundle: DocumentBundle, items: DocumentBundleItem[]) {
   const out = await PDFDocument.create();
-  await addCoverPage(out, `Bundle: ${bundle.name}`, `${items.length} item(s) compiled on ${new Date().toLocaleString()}`);
+  await addCoverPage(out, `Bundle: ${bundle.name}`, `${items.length} item(s) compiled on ${businessDateTime()}`);
 
   const manifest = out.addPage([595.28, 841.89]);
   const font = await out.embedFont(StandardFonts.Helvetica);
@@ -509,7 +510,7 @@ async function fileCompiledBundle(bundle: DocumentBundle, docs: Document[], pdf:
     await Document.create({
       id: documentId,
       tenantId: user.tenantId,
-      documentName: `BUNDLE-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+      documentName: `BUNDLE-${businessDateKey()}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
       title: bundle.name.slice(0, 255),
       departmentId: department.id,
       documentTypeId: docType.id,

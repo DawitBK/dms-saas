@@ -47,6 +47,7 @@ import { requireLegalHoldClear } from '../../shared/documentGuards.js';
 import { actsAsPlatformAdmin } from '../../shared/platformAdminActs.js';
 import { validateTransition } from '../documents/DocumentStateMachine.js';
 import { getUserDepartmentIds } from '../approvals/stepRules.js';
+import { businessDateTime } from '../../shared/businessTime.js';
 import {
   assertScopeWritable,
   assertTemplateUsableForDepartment,
@@ -1167,7 +1168,7 @@ export async function createFormInstance(
     throw new AppError(500, 'ERR-PDF-GENERATION', 'Failed to generate form PDF');
   }
 
-  const documentName = `${template.name} — ${new Date().toISOString().slice(0, 19).replace('T', ' ')} — ${crypto.randomUUID().slice(0, 8)}`;
+  const documentName = `${template.name} — ${businessDateTime()} — ${crypto.randomUUID().slice(0, 8)}`;
   const documentId = crypto.randomUUID();
   const versionId = crypto.randomUUID();
   // TEN-3: see documents.service.ts's uploadDocument storageKey comment.

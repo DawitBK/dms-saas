@@ -5,6 +5,8 @@ import { createOCRWorker } from './OCRWorker.js';
 import { createSearchWorker } from './SearchWorker.js';
 import { createWorkflowWorker } from './WorkflowWorker.js';
 import { createApprovalSlaWorker } from './ApprovalSlaWorker.js';
+import { createDailyDigestWorker } from './DailyDigestWorker.js';
+import { createIntakeWorker } from './IntakeWorker.js';
 import { createRetentionWorker } from './RetentionWorker.js';
 import { createEsigningExpiryWorker } from './EsigningExpiryWorker.js';
 import { startLockWorker } from './LockWorker.js';
@@ -124,6 +126,8 @@ export async function startWorkers(): Promise<Worker[]> {
     createSearchWorker(),
     createWorkflowWorker(),
     createApprovalSlaWorker(),
+    createDailyDigestWorker(),
+    createIntakeWorker(),
     createRetentionWorker(),
     createAIWorker(),
     createEsigningExpiryWorker(),

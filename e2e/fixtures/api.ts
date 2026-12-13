@@ -178,7 +178,7 @@ export const TINY_PDF = Buffer.from(
  */
 export async function createDraftDocument(
   s: ApiSession,
-  opts: { title: string; departmentCode?: string },
+  opts: { title: string; departmentCode?: string; retentionClass?: string; retentionTriggerDate?: string },
 ): Promise<any> {
   const departments = (await apiGetCached(s, '/departments')).data as Array<{ code: string }>;
   const docTypes = (await apiGetCached(s, '/document-types')).data as Array<{ code: string }>;
@@ -186,7 +186,7 @@ export async function createDraftDocument(
   // Retention class is validated against the tenant's registered policies
   // (ERR-RETENTION-INVALID), so it has to be read rather than assumed.
   const retention = (await apiGetCached(s, '/retention')).data as Array<{ retentionClass?: string; code?: string; name?: string }>;
-  const retentionClass = retention?.[0]?.retentionClass ?? retention?.[0]?.code ?? retention?.[0]?.name;
+  const retentionClass = opts.retentionClass ?? retention?.[0]?.retentionClass ?? retention?.[0]?.code ?? retention?.[0]?.name;
   if (!retentionClass) throw new Error('no retention policy is registered — cannot upload a document');
 
   const res = await s.ctx.post(url('/documents'), {
@@ -198,6 +198,7 @@ export async function createDraftDocument(
       organisationUnit: orgUnits[0]!.name,
       securityClassification: 'INTERNAL',
       retentionClass,
+      ...(opts.retentionTriggerDate ? { retentionTriggerDate: opts.retentionTriggerDate } : {}),
       source: 'MANUAL_UPLOAD',
       file: { name: 'e2e.pdf', mimeType: 'application/pdf', buffer: TINY_PDF },
     },

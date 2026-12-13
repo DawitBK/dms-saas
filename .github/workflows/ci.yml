@@ -59,6 +59,8 @@ jobs:
       - run: npm --workspace backend run lint
       - run: npm --workspace frontend run lint
       - run: npm run containers:check-pins
+      # next and eslint-config-next must be ONE exact version (no caret), at or above the floor, and the lockfile must agree (tools/check-next-pinned.mjs).
+      - run: npm run check:next-pin
       # Fails on any NEW high/critical advisory in the production tree. One
       # advisory is accepted with a written reason and a removal condition —
       # see tools/audit-gate.mjs. A bare `npm audit --audit-level=high` is red

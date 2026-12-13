@@ -15,6 +15,9 @@ import {
   AlertOctagon,
   Cpu,
   ServerCrash,
+  Plane,
+  CalendarClock,
+  Inbox,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { apiClient } from '../../../shared/lib/apiClient';
@@ -29,7 +32,7 @@ import { cn } from '../../../shared/lib/cn';
 
 type NotifType =
   | 'WORKFLOW' | 'DOCUMENT' | 'SYSTEM' | 'LEGAL_HOLD'
-  | 'LETTER_STEP_PENDING' | 'LETTER_REGISTERED' | 'LETTER_APPROVED' | 'LETTER_SIGNED' | 'LETTER_RETURNED' | 'LETTER_RECALLED' | 'LETTER_SLA_BREACH' | 'LETTER_STEP_ESCALATED' | 'LETTER_CANCELLED'
+  | 'LETTER_STEP_PENDING' | 'LETTER_REGISTERED' | 'LETTER_APPROVED' | 'LETTER_SIGNED' | 'LETTER_RETURNED' | 'LETTER_RECALLED' | 'LETTER_SLA_BREACH' | 'LETTER_STEP_ESCALATED' | 'LETTER_CANCELLED' | 'LETTER_COPY'
   // Unified approval engine + audit stage + SLA/offboarding escalations (L2)
   | 'APPROVAL_STEP_PENDING' | 'APPROVAL_CHANGES_REQUESTED' | 'APPROVAL_DECLINED' | 'APPROVAL_COMPLETED' | 'APPROVAL_CANCELLED'
   | 'AUDIT_STAGE_ASSIGNED' | 'AUDIT_STAGE_PASSED' | 'AUDIT_STAGE_FLAGGED'
@@ -45,7 +48,9 @@ type NotifType =
   // DATA-3: fanned out once, platform-wide, when every background worker
   // (retention purge, legal-hold disposal, SLA escalation) is offline
   // because REDIS_URL was unset/unreachable at boot.
-  | 'WORKERS_OFFLINE';
+  | 'WORKERS_OFFLINE'
+  // Out-of-office stand-in notice, the once-a-day summary, and mailbox / watched-folder intake.
+  | 'ABSENCE_STAND_IN' | 'DAILY_DIGEST' | 'INTAKE_FILED' | 'INTAKE_FAILED';
 
 const TYPE_ICONS: Record<NotifType, React.ElementType> = {
   WORKFLOW: Workflow,
@@ -61,6 +66,11 @@ const TYPE_ICONS: Record<NotifType, React.ElementType> = {
   LETTER_SLA_BREACH: ShieldAlert,
   LETTER_STEP_ESCALATED: ShieldAlert,
   LETTER_CANCELLED: FileText,
+  LETTER_COPY: FileText,
+  ABSENCE_STAND_IN: Plane,
+  DAILY_DIGEST: CalendarClock,
+  INTAKE_FILED: Inbox,
+  INTAKE_FAILED: Inbox,
   APPROVAL_STEP_PENDING: Workflow,
   APPROVAL_CHANGES_REQUESTED: Workflow,
   APPROVAL_DECLINED: Workflow,
@@ -95,6 +105,11 @@ const TYPE_COLORS: Record<NotifType, string> = {
   LETTER_SLA_BREACH: 'bg-amber-500/10 text-amber-600',
   LETTER_STEP_ESCALATED: 'bg-red-500/10 text-red-600',
   LETTER_CANCELLED: 'bg-gray-500/10 text-gray-500',
+  LETTER_COPY: 'bg-sky-500/10 text-sky-600',
+  ABSENCE_STAND_IN: 'bg-amber-500/10 text-amber-600',
+  DAILY_DIGEST: 'bg-indigo-500/10 text-indigo-500',
+  INTAKE_FILED: 'bg-emerald-500/10 text-emerald-600',
+  INTAKE_FAILED: 'bg-red-500/10 text-red-500',
   APPROVAL_STEP_PENDING: 'bg-indigo-500/10 text-indigo-500',
   APPROVAL_CHANGES_REQUESTED: 'bg-amber-500/10 text-amber-600',
   APPROVAL_DECLINED: 'bg-red-500/10 text-red-500',
@@ -193,6 +208,10 @@ export default function NotificationsPage() {
     // on Operations, where the System Health strip surfaces the same
     // "workers: offline" state this notification describes.
     if (n.type === 'WORKERS_OFFLINE') return '/operations';
+    // Out-of-office: the stand-in notice opens the page that shows the period and what was handed over; the daily summary opens My Work.
+    if (n.type === 'ABSENCE_STAND_IN') return '/settings?tab=out-of-office';
+    if (n.type === 'DAILY_DIGEST') return '/dashboard/mywork';
+    if (n.type === 'INTAKE_FAILED') return '/operations?panel=intake';
     // AI_PROCESSING_SKIPPED always carries documentId, so it's already
     // handled by the generic `if (documentId)` branch above.
     // Engine approval / audit-stage / escalation notifications with no backing

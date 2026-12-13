@@ -9,6 +9,10 @@ import type {
   LetterVolumeReport,
   OrgUnitSummary,
   VerifyResult,
+  CcCandidate,
+  CcEntry,
+  CcRecipient,
+  DistributionList,
 } from './types';
 
 export function listLetters(params: {
@@ -69,6 +73,8 @@ export async function previewLetterPdf(input: {
   correspondent?: string;
   correspondentOrganization?: string;
   correspondentLocation?: string;
+  /** The copy-to list, so the preview prints the same "CC:" line the signable draft will. */
+  ccRecipients?: CcEntry[];
 }): Promise<{ blob: Blob; blockPages: number[] }> {
   const response = await apiClientBlobResponse(`/letters/preview-pdf`, { method: 'POST', body: JSON.stringify(input) });
   let blockPages: number[] = [];
@@ -306,4 +312,34 @@ export async function fetchLetterCoverSheetBlobUrl(id: string): Promise<string> 
 export async function fetchLetterAttachmentBlobUrl(letterId: string, attachmentId: string): Promise<string> {
   const blob = await apiClientBlob(`/letters/${letterId}/attachments/${attachmentId}`);
   return URL.createObjectURL(blob);
+}
+
+// ── Copy-to (CC) and distribution lists ──────────────────────────────────────────────────────────────────────────────────────────
+
+/** Replace the letter's copy-to list. The drafter only, while the letter is a draft or returned. */
+export function setLetterCc(letterId: string, recipients: CcEntry[]) {
+  return apiClient<{ data: CcRecipient[] }>(`/letters/${letterId}/cc`, { method: 'PUT', body: JSON.stringify({ recipients }) });
+}
+
+/** Active members of the organisation matching a name or address (the picker for an internal copy recipient). */
+export function searchCcCandidates(q: string) {
+  return apiClient<{ data: CcCandidate[] }>(`/letters/cc-candidates?q=${encodeURIComponent(q)}`);
+}
+
+export function listDistributionLists() {
+  return apiClient<{ data: DistributionList[] }>(`/letters/distribution-lists`);
+}
+
+export type DistributionListInput = { name: string; description?: string; members: CcEntry[] };
+
+export function createDistributionList(input: DistributionListInput) {
+  return apiClient<{ data: DistributionList }>(`/letters/distribution-lists`, { method: 'POST', body: JSON.stringify(input) });
+}
+
+export function updateDistributionList(id: string, input: DistributionListInput) {
+  return apiClient<{ data: DistributionList }>(`/letters/distribution-lists/${id}`, { method: 'PUT', body: JSON.stringify(input) });
+}
+
+export function deleteDistributionList(id: string) {
+  return apiClient<void>(`/letters/distribution-lists/${id}`, { method: 'DELETE' });
 }

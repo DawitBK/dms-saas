@@ -15,11 +15,14 @@ const mockRetentionApplication = {
   findOne: jest.fn(),
   create: jest.fn(),
 };
+// The case-closed trigger reads the document's case with one plain query (the column is outside the Document model).
+const mockSequelize = { query: jest.fn() };
 
 jest.mock("../src/infrastructure/database/index.js", () => ({
   Document: mockDocument,
   RetentionPolicy: mockRetentionPolicy,
   RetentionApplication: mockRetentionApplication,
+  sequelize: mockSequelize,
 }));
 
 let applyRetention: typeof import("../src/modules/retention/retentionEngine.js").applyRetention;
@@ -33,6 +36,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockRetentionApplication.destroy.mockResolvedValue(0);
   mockRetentionApplication.findOne.mockResolvedValue(null);
+  mockSequelize.query.mockResolvedValue([]);
 });
 
 function makeDoc(overrides: Record<string, unknown> = {}) {
@@ -197,5 +201,58 @@ describe("retentionEngine.applyRetention", () => {
         where: expect.objectContaining({ documentId: "doc-1", disposalAuthorisedAt: null }),
       }),
     );
+  });
+
+  // D11, the fourth trigger: "case closed". The clock starts the day the document's case was closed.
+  describe("a CASE_CLOSED-triggered policy", () => {
+    it("starts the clock on the day the case was closed, not on creation", async () => {
+      const closedAt = new Date("2026-11-30T09:00:00.000Z");
+      const doc = makeDoc({ createdAt: new Date("2020-01-01T00:00:00.000Z") });
+      mockDocument.findByPk.mockResolvedValue(doc);
+      mockRetentionPolicy.findOne.mockResolvedValue({ id: "pol-case", isPermanent: false, retentionYears: 7, triggerEvent: "CASE_CLOSED" });
+      mockSequelize.query.mockResolvedValue([{ closed_at: closedAt }]);
+
+      await applyRetention("doc-1");
+
+      const expected = new Date(closedAt);
+      expected.setFullYear(expected.getFullYear() + 7);
+      expect(doc.update).toHaveBeenCalledWith({ disposalEligibleDate: expected }, expect.anything());
+      expect(mockRetentionApplication.create).toHaveBeenCalledWith(
+        expect.objectContaining({ documentId: "doc-1", policyId: "pol-case", eligibleAt: expected }),
+        expect.anything(),
+      );
+    });
+
+    it("leaves the clock unstarted while the document is in no case or its case is still open", async () => {
+      const doc = makeDoc({ disposalEligibleDate: new Date("2030-01-01T00:00:00.000Z") });
+      mockDocument.findByPk.mockResolvedValue(doc);
+      mockRetentionPolicy.findOne.mockResolvedValue({ id: "pol-case", isPermanent: false, retentionYears: 7, triggerEvent: "CASE_CLOSED" });
+      mockSequelize.query.mockResolvedValue([]); // no CLOSED case row
+
+      await applyRetention("doc-1");
+
+      expect(doc.update).toHaveBeenCalledWith({ disposalEligibleDate: null }, expect.anything());
+      expect(mockRetentionApplication.create).not.toHaveBeenCalled();
+    });
+
+    it("asks the database only for a CLOSED case of this document (an open case never starts a clock)", async () => {
+      mockDocument.findByPk.mockResolvedValue(makeDoc());
+      mockRetentionPolicy.findOne.mockResolvedValue({ id: "pol-case", isPermanent: false, retentionYears: 7, triggerEvent: "CASE_CLOSED" });
+
+      await applyRetention("doc-1");
+
+      const [sql, opts] = mockSequelize.query.mock.calls[0];
+      expect(sql).toContain("c.status = 'CLOSED'");
+      expect(opts.replacements).toEqual({ documentId: "doc-1" });
+    });
+
+    it("does not touch the cases table for any other trigger", async () => {
+      mockDocument.findByPk.mockResolvedValue(makeDoc());
+      mockRetentionPolicy.findOne.mockResolvedValue({ id: "pol-x", isPermanent: false, retentionYears: 5, triggerEvent: "CREATION" });
+
+      await applyRetention("doc-1");
+
+      expect(mockSequelize.query).not.toHaveBeenCalled();
+    });
   });
 });

@@ -101,6 +101,7 @@ interface RetentionPolicy {
 }
 
 const TRIGGER_EVENTS = [
+  'CASE_CLOSED',
   'DOCUMENT_DATE',
   'TRANSACTION_DATE',
   'CONTRACT_COMPLETION',
@@ -604,6 +605,11 @@ export function RetentionConsole() {
                   <datalist id="retention-trigger-events">
                     {TRIGGER_EVENTS.map((t) => <option key={t} value={t} />)}
                   </datalist>
+                  {form.triggerEvent === 'CASE_CLOSED' && (
+                    <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                      The clock starts on the day the document&apos;s case is closed (see Cases). A document in no case, or in an open one, has no clock yet.
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">

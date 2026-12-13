@@ -302,7 +302,7 @@ Root: `DMS/` (own git repo, remote `github.com/DawitBK/dms-saas`, checked out as
 | express-rate-limit | ^7.4.1 | Rate limiting (IP-based + per-user, Redis-backed store) | `app.ts`, `api/v1/index.ts` |
 | swagger-ui-express | ^5.0.1 | API docs UI (dev/staging only, never production) | `app.ts` |
 | umzug | ^3.8.3 | SQL migration runner | `scripts/migrate.ts` |
-| moment / moment-timezone | ^2.30.1 / ^0.5.48 | Business-hours SLA calculation (`BUSINESS_TIMEZONE=UTC`) | approval/workflow SLA workers |
+| moment / moment-timezone | ^2.30.1 / ^0.5.48 | Business-hours SLA calculation (`BUSINESS_TIMEZONE=Etc/GMT-3`) | approval/workflow SLA workers |
 | file-type | ^19.6.0 | Magic-byte MIME sniffing (upload validation, not trusting client-declared type) | upload validation paths |
 | @anthropic-ai/sdk | ^0.109.0 | One of several optional LLM providers for the AI module | `modules/ai/llmClient.ts` |
 
@@ -906,7 +906,7 @@ Full detail already covered in §9.1–9.2 and §6.3; this subsection is the str
 
 ### 12.2 The legacy workflow engine (`modules/workflow/`) — still live, narrower scope
 
-A `WorkflowDefinition` is a named, versioned, JSON-encoded list of `WorkflowStage`s (`{stageNumber, name, assignedRole, slaDurationHours, slaBusinessHoursOnly, escalationRole?, parallelApproval?}`), optionally scoped to a `documentTypeId` (unscoped = applies to any type), flagged `isDefault`/`isActive`. `POST /documents/:id/workflow/start` looks up the type's active default definition, creates a `WorkflowInstance` at stage 1, opens the first `WorkflowTask` for whichever role the stage names — matched against a user's **full `roles` array**, not a single legacy role string (a Session-12 RBAC fix). SLA deadlines computed from `slaDurationHours` (`slaBusinessHoursOnly` walks only Mon–Fri, `BUSINESS_HOURS_START`/`END`, `BUSINESS_TIMEZONE=UTC`); a breached task is flagged `isSlaBreach:true` by `WorkflowWorker`, not forced into a dead-end status, so it stays decidable. **`escalationRole` is captured in the schema but not yet acted on by the worker** — no automatic reassignment. This is a stated, documented gap, not a silent bug.
+A `WorkflowDefinition` is a named, versioned, JSON-encoded list of `WorkflowStage`s (`{stageNumber, name, assignedRole, slaDurationHours, slaBusinessHoursOnly, escalationRole?, parallelApproval?}`), optionally scoped to a `documentTypeId` (unscoped = applies to any type), flagged `isDefault`/`isActive`. `POST /documents/:id/workflow/start` looks up the type's active default definition, creates a `WorkflowInstance` at stage 1, opens the first `WorkflowTask` for whichever role the stage names — matched against a user's **full `roles` array**, not a single legacy role string (a Session-12 RBAC fix). SLA deadlines computed from `slaDurationHours` (`slaBusinessHoursOnly` walks only Mon–Fri, `BUSINESS_HOURS_START`/`END`, `BUSINESS_TIMEZONE=Etc/GMT-3`); a breached task is flagged `isSlaBreach:true` by `WorkflowWorker`, not forced into a dead-end status, so it stays decidable. **`escalationRole` is captured in the schema but not yet acted on by the worker** — no automatic reassignment. This is a stated, documented gap, not a silent bug.
 
 Definition CRUD is reachable from **Operations → Workflow Definitions** (`WorkflowDefinitionsPanel`) — a stage builder with add/remove/reorder, role pickers sourced from `GET /roles`, SLA-hours input, business-hours/parallel toggles. Before this UI existed, the table was only configurable by editing seed data or writing rows directly.
 
@@ -1356,7 +1356,7 @@ Fully covered in §7/§8. Chain per protected request: `authenticate` (JWT verif
 | `VAULT_MASTER_KEY` (preferred) / `DEV_VAULT_MASTER_KEY` (legacy name, still read) | dev placeholder | Must be ≥32 chars, not the placeholder, in prod | **Secret — the single most critical secret in the system (§25)** | Version-1 KEK |
 | `DEV_VAULT_MOCK` | `true` | **Must be `false` in prod** (hard refusal) | — | Dev vault mock flag |
 | `DEV_VAULT_MASTER_KEY_CURRENT_VERSION` | `1` | — | — | Which KEK version wraps new DEKs |
-| `BUSINESS_HOURS_START`/`END`/`BUSINESS_TIMEZONE` | 9/17/UTC | — | — | SLA business-hours calculation |
+| `BUSINESS_HOURS_START`/`END`/`BUSINESS_TIMEZONE` | 9/17/Etc/GMT-3 | — | — | SLA business-hours calculation |
 | `CLIENT_URL` | `http://localhost:7101` | Set to real prod frontend URL | — | Default CORS origin |
 | `CORS_ORIGINS` | falls back to `[CLIENT_URL]` | — | — | Comma-separated CORS allowlist |
 | `ESIGN_P12_B64`/`ESIGN_P12_PASSPHRASE` | unset (PAdES step skipped) | Needed for PAdES flattened copies | **Secret** | §17.2 |
@@ -1950,7 +1950,7 @@ One `*.service.ts` per module (or several for larger modules — e.g. `documents
 
 ### 34.6 Scripts (`backend/scripts/`, operational — distinct from `test-scripts/`, verification)
 
-Schema/data: `migrate.ts`, `check-migration-safety.ts`, `seed-reference-data.ts` (production-safe), `seed-core.ts` (demo data despite the name), `seed-reset.ts`, `backfill-plaintext-hash.ts`, `backfill-approval-participant-acl.ts`, `backfill-pades-signed-copies.ts`. Storage/crypto: `reconcile-storage-usage.ts`, `sweep-orphaned-storage.ts`, `find-orphaned-folders.ts`, `generate-rsa-keys.js`, `generate-esign-cert.js`, `rewrap-deks.ts`, `rewrap-ca-keypair.ts`, `dr-decrypt-version.ts`. Backup/ops: `db-backup.ts`, `storage-backup.ts`, `register-backup-task.ps1`, `run-with-env.cjs`, `verify-prod-env.ts`, `free-dev-port.cjs`, `rasterize-letterhead.mjs`.
+Schema/data: `migrate.ts`, `check-migration-safety.ts`, `seed-reference-data.ts` (production-safe), `seed-core.ts` (demo data despite the name), `wipe-all-tables-and-storage.ts` (was `seed-reset.ts`), `backfill-plaintext-hash.ts`, `backfill-approval-participant-acl.ts`, `backfill-pades-signed-copies.ts`. Storage/crypto: `reconcile-storage-usage.ts`, `sweep-orphaned-storage.ts`, `find-orphaned-folders.ts`, `generate-rsa-keys.js`, `generate-esign-cert.js`, `rewrap-deks.ts`, `rewrap-ca-keypair.ts`, `dr-decrypt-version.ts`. Backup/ops: `db-backup.ts`, `storage-backup.ts`, `register-backup-task.ps1`, `run-with-env.cjs`, `verify-prod-env.ts`, `free-dev-port.cjs`, `rasterize-letterhead.mjs`.
 
 ### 34.7 Test-scripts (verification, `backend/test-scripts/`)
 

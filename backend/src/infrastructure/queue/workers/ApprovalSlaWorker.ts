@@ -8,6 +8,7 @@ import { fanOut } from "../../../modules/notifications/notifications.service.js"
 import { resolveRoleHolders } from "../../../modules/approvals/approvals.service.js";
 import { escalateOverdueSteps } from "../../../modules/approvals/escalation.service.js";
 import { escalateOverdueLetterSteps, flagOverdueLetterSteps } from "../../../modules/letters/letterEscalation.service.js";
+import { sweepAbsences } from "../../../modules/absences/absences.service.js";
 import { attachErrorLogger, reportJobFailure } from "../queues.js";
 
 const APPROVAL_SLA_QUEUE = "APPROVAL_SLA";
@@ -38,6 +39,13 @@ async function sweepApprovalSlas() {
   let breached = 0;
   let escalated = 0;
   for (const t of tenants) {
+    // Out-of-office first: what waits on someone who is away moves to their stand-in BEFORE the overdue checks below, so a breach or
+    // escalation notice reaches the person who now holds the step. Its own try/catch, like each sweep here.
+    try {
+      await withWorkerTenantContext(t.id, () => sweepAbsences(t.id, now));
+    } catch (err) {
+      logger.error({ err, tenantId: t.id }, "out-of-office sweep failed for tenant");
+    }
     // Per-tenant try/catch (S19 re-audit 3.1): withWorkerTenantContext rethrows
     // on error, so without this a single tenant's transient failure would abort
     // the loop and starve every tenant iterated after it of SLA escalation for

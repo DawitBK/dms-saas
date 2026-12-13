@@ -21,6 +21,8 @@ jest.mock("../src/infrastructure/database/index.js", () => ({
   SignatureRequest: mockSigReq,
   LetterBodyImage: mockImage,
   LetterBodyImageLink: mockImageLink,
+  // copy (CC) recipients are read with a plain query; none in these cases
+  sequelize: { query: jest.fn().mockResolvedValue([]) },
 }));
 
 const mockGrantDefault = jest.fn();

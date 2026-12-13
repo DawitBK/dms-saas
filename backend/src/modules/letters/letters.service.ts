@@ -67,7 +67,10 @@ import { reconcileLetterSigning } from './letterSigningRecovery.js';
 // E27: the eager hook the e-signing module may call when it closes a request (see letterSigningRecovery.ts).
 export { recoverLetterAfterSigningClosed, reconcilePendingSignatureLetters } from './letterSigningRecovery.js';
 import { assertTransition, EDITABLE_STATES } from './LetterStateMachine.js';
+import { ccLineForEntries, ccLineForLetter, copiedLetterIds, deliverLetterCopies, listLetterCc } from './letterCc.service.js';
+import { ccEntrySchema, MAX_CC_RECIPIENTS } from './letterCcFormat.js';
 import { runInTransaction } from '../../shared/transaction.js';
+import { businessDate } from '../../shared/businessTime.js';
 import { requireLegalHoldClear } from '../../shared/documentGuards.js';
 import { actsAsPlatformAdmin } from '../../shared/platformAdminActs.js';
 import { withWorkerTenantContext } from '../../shared/workerTenantContext.js';
@@ -480,12 +483,16 @@ async function scopeWhere(user: CurrentUser, options: { forRead?: boolean } = {}
   const roleStepGrant = step.role.length && deptIds.length
     ? [{ id: { [Op.in]: step.role }, departmentId: { [Op.in]: deptIds } }]
     : [];
+  // A person who was sent a copy (CC) of a dispatched letter may READ it, wherever it sits. Read scope only: it never lets them change it.
+  const copied = options.forRead ? await copiedLetterIds(user.userId, user.tenantId) : [];
+  const copyGrant = copied.length ? [{ id: { [Op.in]: copied } }] : [];
   const participant = [
     { createdBy: user.userId },
     { assignedToUserId: user.userId },
     { signatoryUserId: user.userId },
     ...stepAssigneeGrant,
     ...roleStepGrant,
+    ...copyGrant,
   ];
   const readableDeptIds = [...deptIds, ...subDeptIds];
   return {
@@ -503,6 +510,7 @@ async function scopeWhere(user: CurrentUser, options: { forRead?: boolean } = {}
           { signatoryUserId: user.userId },
           ...stepAssigneeGrant,
           ...roleStepGrant,
+          ...copyGrant,
         ],
       },
       {
@@ -559,7 +567,7 @@ export async function listLetters(
     // very same row below.
     where.direction = 'INCOMING';
     where.status = { [Op.notIn]: OVERDUE_TERMINAL_STATUSES };
-    where.dueDate = { [Op.lt]: new Date().toISOString().slice(0, 10) };
+    where.dueDate = { [Op.lt]: businessDate() };
   }
   if (query.q) {
     // FIX: Op.and is a Symbol, so `where[Op.and as unknown as string] = ...`
@@ -610,6 +618,14 @@ export async function getLetter(id: string, user: CurrentUser) {
   }
   if (!letter) throw new AppError(404, 'ERR-LETTER-NOT-FOUND', 'Letter not found or not accessible');
   return letter;
+}
+
+/** The letter as its page shows it: everything getLetter returns plus the copy-to list (CC). The people it names are shown to anyone who can
+ *  read the letter, exactly as they are on the printed copy. */
+export async function getLetterDetail(id: string, user: CurrentUser) {
+  const letter = await getLetter(id, user);
+  const ccRecipients = await listLetterCc(letter.id, user.tenantId);
+  return { ...letter.toJSON(), ccRecipients };
 }
 
 /** E27 read-repair for the register: any PENDING_SIGNATURE letter whose signing request has closed
@@ -837,6 +853,7 @@ const previewLetterSchema = z.object({
   correspondent: z.string().max(500).optional(),
   correspondentOrganization: z.string().max(500).optional(),
   correspondentLocation: z.string().max(500).optional(),
+  ccRecipients: z.array(ccEntrySchema).max(MAX_CC_RECIPIENTS).optional(),
 });
 
 /** Stateless preview render for the compose page — same
@@ -867,6 +884,7 @@ export async function previewLetterPdf(input: unknown, user: CurrentUser): Promi
     correspondent: data.correspondent ?? null,
     correspondentOrganization: data.correspondentOrganization ?? null,
     correspondentLocation: data.correspondentLocation ?? null,
+    ccLine: await ccLineForEntries(data.ccRecipients, user.tenantId),
     resolveBodyImage: makeLetterBodyImageResolver(user.tenantId, user.userId),
   });
   return { pdf, blockPages };
@@ -1894,6 +1912,7 @@ async function enterPendingSignatureInTx(
     correspondent: letter.correspondent,
     correspondentOrganization: letter.correspondentOrganization,
     correspondentLocation: letter.correspondentLocation,
+    ccLine: await ccLineForLetter(letter.id, letter.tenantId, tx),
     resolveBodyImage: makeLetterBodyImageResolver(letter.tenantId, letter.createdBy),
   });
 
@@ -2379,6 +2398,7 @@ export async function finalizeLetterAfterSigning(
         correspondentLocation: letter.correspondentLocation,
         signatoryName,
         signatoryTitle,
+        ccLine: await ccLineForLetter(letter.id, letter.tenantId, tx),
         // The mark captured by the signing ceremony, not the (almost always
         // empty) profile signature — see resolveCapturedSignature.
         signatureImageDataUrl: capturedSignature,
@@ -2647,6 +2667,10 @@ export async function recordDispatch(letterId: string, input: unknown, user: Cur
     actionDetails: { letterId, referenceNumber: letter.referenceNumber, channel: data.channel },
   });
 
+  // Copy-to (CC): everyone on the letter's copy list who has not had a copy yet gets one now (internal people an in-app notice and read access,
+  // external people with an address the letter by e-mail). Best effort and idempotent, see letterCc.service.ts.
+  await deliverLetterCopies(letter, dispatch.id, user);
+
   // Digital delivery: if this dispatch is over EMAIL and a send-to address is
   // available (explicit recipientAddress on this dispatch, else the letter's
   // own correspondentEmail), actually email the recipient the letter (+ QR
@@ -2674,7 +2698,7 @@ export async function recordDispatch(letterId: string, input: unknown, user: Cur
             payload: {
               referenceNumber: letter.referenceNumber,
               subject: letter.subject,
-              dateStr: new Date().toISOString().slice(0, 10),
+              dateStr: businessDate(),
               verifyUrl: letter.qrPayload,
               hasCoverSheet: Boolean(letter.coverSheetDocumentId),
             },
@@ -3114,6 +3138,84 @@ export async function reassignStep(letterId: string, stepId: string, input: unkn
   if (updatedStep) await notifyStepPending(letter, updatedStep).catch(() => {});
 
   return getLetter(letterId, user);
+}
+
+export type StandInHandOver =
+  | { handed: true; letterId: string; subject: string }
+  | { handed: false; reason: string };
+
+/**
+ * Out-of-office (modules/absences): hand ONE pending step of a letter that waits on an absent person, by name, to their stand-in. The rules
+ * are those of reassignStep's delegation: the stand-in is not the drafter, can act on such a step in the letter's department and is not the
+ * hidden administrator; the step gets a fresh clock; the new holder is let into the letter and notified. Anything that fails is reported,
+ * never thrown, and the step stays with the person.
+ */
+export async function handLetterStepToStandIn(args: {
+  tenantId: string;
+  letterId: string;
+  stepId: string;
+  absentUser: { userId: string; role: string };
+  standInUserId: string;
+  absenceId: string;
+  reason: string;
+}): Promise<StandInHandOver> {
+  const { tenantId, letterId, stepId, absentUser, standInUserId, absenceId, reason } = args;
+  const no = (why: string): StandInHandOver => ({ handed: false, reason: why });
+  const letter = await Letter.findOne({ where: { id: letterId, tenantId } });
+  if (!letter || letter.status !== 'IN_REVIEW') return no('The letter is no longer in review');
+  const step = await LetterApprovalStep.findOne({ where: { id: stepId, letterId } });
+  if (!step || step.status !== 'PENDING') return no('The step is no longer pending');
+  if (step.assignedUserId !== absentUser.userId || step.assignedRole) return no('The step does not wait on this person by name');
+  if (standInUserId === letter.createdBy) return no("The stand-in is the letter's drafter");
+  try {
+    await assertNotHiddenUser(standInUserId, absentUser.userId);
+    await assertStepIsActionable(
+      { stepType: step.stepType, assignedUserId: standInUserId, assignedRole: null },
+      tenantId,
+      letter.departmentId ?? null,
+      LETTER_STEP_RULES,
+    );
+  } catch (err) {
+    if (err instanceof AppError) return no(err.message);
+    throw err;
+  }
+
+  const moved = await runInTransaction(async (tx) => {
+    // Guarded like reassignStep: a decision or reassignment that landed in between wins, and this one reports it.
+    const [updated] = await LetterApprovalStep.update(
+      {
+        assignedUserId: standInUserId,
+        dueAt: step.slaHours ? new Date(Date.now() + step.slaHours * 3_600_000) : null,
+        slaBreachedAt: null,
+        escalatedAt: null,
+        escalatedToUserIds: [],
+      },
+      { where: { id: stepId, letterId, status: 'PENDING', assignedUserId: absentUser.userId }, transaction: tx },
+    );
+    if (updated !== 1) return false;
+    await syncLetterDocumentAcl(letterId, tenantId, tx); // the stand-in joins the letter
+    return true;
+  });
+  if (!moved) return no('The step changed while it was being handed over');
+
+  await writeAuditLog({
+    eventType: AUDIT_EVENTS.LETTER_STEP_REASSIGNED,
+    userId: absentUser.userId,
+    userRole: absentUser.role,
+    actionDetails: {
+      letterId,
+      stepId,
+      from: { assignedUserId: absentUser.userId, assignedRole: null },
+      to: { assignedUserId: standInUserId, assignedRole: null },
+      reason,
+      delegated: true,
+      outOfOffice: true,
+      absenceId,
+    },
+  });
+  const fresh = await LetterApprovalStep.findOne({ where: { id: stepId, letterId } });
+  if (fresh) await notifyStepPending(letter, fresh).catch(() => {});
+  return { handed: true, letterId, subject: letter.subject };
 }
 
 // ── Incoming letters (6.2) ───────────────────────────────────────────────────

@@ -214,7 +214,10 @@ export function createApp() {
     const raw = req.path;
     const path = raw.startsWith(apiBase) ? raw.slice(apiBase.length) : raw;
 
-    if (path.startsWith('/audit')) {
+    if (path.startsWith('/audit') || path.startsWith('/cases') || path.startsWith('/absences') || path.startsWith('/intake')) {
+      // /cases: the case pages change what they read (close, reopen, add a document), so a stale answer is a wrong clock.
+      // /absences: who is away and who covers them must be what is true now.
+      // /intake: the status of a source and its items must be what is true now.
       res.set('Cache-Control', 'no-store');
     } else if (path.startsWith('/auth/me')) {
       res.set('Cache-Control', 'private, max-age=60');

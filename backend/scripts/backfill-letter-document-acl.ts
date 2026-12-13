@@ -24,19 +24,41 @@
  *   npx tsx scripts/backfill-letter-document-acl.ts --execute  # apply
  */
 
-import 'dotenv/config';
+// The env loader, NOT dotenv/config: production reads .env.production only (root CLAUDE.md, "Env files").
+import '../src/config/env.js';
 import { QueryTypes } from 'sequelize';
 import { connectDB, initModels, sequelize } from '../src/infrastructure/database/index.js';
 import { withWorkerTenantContext } from '../src/shared/workerTenantContext.js';
 import { syncLetterDocumentAcl } from '../src/modules/letters/letterDocumentAcl.js';
-
-const EXECUTE = process.argv.includes('--execute');
+import { config } from '../src/config/env.js';
+import { beginDestructive, runGuarded, targetFromConfig } from './lib/destructiveGuard.js';
 
 async function main() {
   initModels();
   await connectDB();
   const tenants = await sequelize.query<{ id: string }>('SELECT id FROM tenants', { type: QueryTypes.SELECT });
 
+  // Pass 1 counts only; the shared destructive-operation guard (scripts/lib/destructiveGuard.ts) then decides; pass 2 applies.
+  // The script removes access rows (department snapshots on CONFIDENTIAL/RESTRICTED letters), so it is dry run unless --execute,
+  // and in mirror/production it needs I_UNDERSTAND_THIS_DESTROYS=<database name> and a verified pg_dump newer than 24 hours (or --dump-first).
+  const count = await pass(tenants, false);
+  const guard = await beginDestructive({
+    script: 'backfill-letter-document-acl',
+    what: 'removes department-snapshot access rows from the documents of CONFIDENTIAL and RESTRICTED letters (participants are re-granted)',
+    connection: targetFromConfig(config),
+    willDie: [{ label: 'acl_entries (DEPT_SNAPSHOT of confidential letters)', count: count.snapshotRows }],
+  });
+  const EXECUTE = guard.execute;
+  const { letters, snapshotRows } = EXECUTE ? await pass(tenants, true) : count;
+  console.log(
+    `${EXECUTE ? 'APPLIED' : 'DRY RUN'}: ${letters} CONFIDENTIAL/RESTRICTED letter(s); ` +
+      `${snapshotRows} department snapshot row(s) ${EXECUTE ? 'removed (participants re-granted)' : 'would be removed'}.`,
+  );
+  if (EXECUTE) await guard.finish();
+  await sequelize.close();
+}
+
+async function pass(tenants: { id: string }[], EXECUTE: boolean): Promise<{ letters: number; snapshotRows: number }> {
   let letters = 0;
   let snapshotRows = 0;
   for (const { id: tenantId } of tenants) {
@@ -61,14 +83,7 @@ async function main() {
       }
     });
   }
-  console.log(
-    `${EXECUTE ? 'APPLIED' : 'DRY RUN'}: ${letters} CONFIDENTIAL/RESTRICTED letter(s); ` +
-      `${snapshotRows} department snapshot row(s) ${EXECUTE ? 'removed (participants re-granted)' : 'would be removed'}.`,
-  );
-  await sequelize.close();
+  return { letters, snapshotRows };
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+runGuarded(main);

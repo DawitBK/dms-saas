@@ -1,6 +1,7 @@
 ﻿'use client';
 
 import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import toast from 'react-hot-toast';
 import { usePermissions } from '../../shared/hooks/usePermissions';
 import { PERMISSIONS } from '../../shared/lib/permissions';
@@ -16,6 +17,7 @@ import { UsersManagementPanel } from '../../features/users/UsersManagementPanel'
 import { ProfileSettingsPanel } from '../../features/settings/ProfileSettingsPanel';
 import { DocumentTypesCrudPanel } from '../../features/admin/crudPanels';
 import { RetentionConsole } from '../../features/retention/RetentionConsole';
+import { OutOfOfficePanel } from '../../features/absences/OutOfOfficePanel';
 import {
   useDocumentTypes,
   useRetentionClasses,
@@ -36,6 +38,7 @@ import {
   XCircle,
   QrCode,
   Copy,
+  Plane,
 } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../../shared/lib/apiClient';
@@ -49,6 +52,7 @@ type SettingsTab =
   | 'document-types'
   | 'retention'
   | 'notifications'
+  | 'out-of-office'
   | 'security'
   | 'system';
 
@@ -61,6 +65,7 @@ const TABS: {
   { key: 'appearance', label: 'Appearance', icon: Palette },
   { key: 'profile', label: 'Profile & Signature', icon: SlidersHorizontal },
   { key: 'notifications', label: 'Notifications', icon: Bell },
+  { key: 'out-of-office', label: 'Out of office', icon: Plane },
   {
     key: 'users',
     label: 'Users & Access',
@@ -91,7 +96,12 @@ const TABS: {
 export default function SettingsPage() {
   const { can } = usePermissions();
   const toggleSidebar = useUIStore((s) => s.toggleSidebar);
-  const [tab, setTab] = useState<SettingsTab>('appearance');
+  // A link such as /settings?tab=out-of-office (from a notification) opens that tab; an unknown or not-permitted name opens the first.
+  const requestedTab = useSearchParams().get('tab');
+  const [tab, setTab] = useState<SettingsTab>(() => {
+    const t = TABS.find((x) => x.key === requestedTab);
+    return t && (!t.permission || can(t.permission)) ? t.key : 'appearance';
+  });
 
   const visibleTabs = TABS.filter((t) => !t.permission || can(t.permission));
 
@@ -146,6 +156,7 @@ export default function SettingsPage() {
               {tab === 'appearance' && <AppearanceTab />}
               {tab === 'profile' && <ProfileSettingsPanel />}
               {tab === 'notifications' && <NotificationsTab />}
+              {tab === 'out-of-office' && <OutOfOfficePanel />}
               {tab === 'users' && <UsersTab />}
               {tab === 'document-types' && <DocumentTypesTab />}
               {tab === 'retention' && <RetentionTab />}
@@ -203,7 +214,7 @@ function NotificationsTab() {
   // from and persist to /users/me/notification-prefs, which the backend's
   // outbox email dispatcher actually honors for work-reminder emails.
   const qc = useQueryClient();
-  type Prefs = { emailOnWorkflow: boolean; emailOnLegalHold: boolean; emailOnSystem: boolean };
+  type Prefs = { emailOnWorkflow: boolean; emailOnLegalHold: boolean; emailOnSystem: boolean; dailyDigest: boolean };
 
   const { data: prefs, isLoading } = useQuery({
     queryKey: ['notification-prefs'],
@@ -252,6 +263,11 @@ function NotificationsTab() {
             desc: 'Routine "your step is pending" reminders. Overdue-approval (SLA) escalations are always sent.',
           },
           {
+            key: 'dailyDigest' as const,
+            label: 'Send me a daily summary',
+            desc: 'One notice and one email each working morning saying what is waiting on you and what has waited longest. Nothing is sent on a day with nothing waiting, or while you are out of office.',
+          },
+          {
             key: 'emailOnLegalHold' as const,
             label: 'Email me when my documents go under legal hold',
             desc: 'Informational notice when a hold freezes a document you own. The hold applies either way.',
@@ -269,6 +285,10 @@ function NotificationsTab() {
             <p className="text-xs text-text-muted">{desc}</p>
           </div>
           <button
+            type="button"
+            role="switch"
+            aria-checked={prefs[key]}
+            aria-label={label}
             onClick={() => toggle(key)}
             disabled={isPending}
             className={cn(
