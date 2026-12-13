@@ -54,6 +54,6 @@ describe("no user-visible date is cut from the UTC string any more", () => {
     expect(read("modules/forms/forms.service.ts")).not.toMatch(/new Date\(\)\.toISOString\(\)\.slice\(0, 19\)/);
   });
   it("an invalid BUSINESS_TIMEZONE is refused when the configuration is read", () => {
-    expect(read("config/env.ts")).toMatch(/BUSINESS_TIMEZONE: z\.string\(\)\.default\("Africa\/Addis_Ababa"\)\.refine/);
+    expect(read("config/env.ts")).toMatch(/BUSINESS_TIMEZONE: z\.string\(\)\.default\("Etc\/GMT-3"\)\.refine/);
   });
 });
