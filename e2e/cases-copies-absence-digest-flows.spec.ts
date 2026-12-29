@@ -428,10 +428,10 @@ test.describe.serial('the daily digest', () => {
   test('the digest e-mail really arrives for the person with work waiting, and never for the one who turned it off', async () => {
     mailUp = await mailCatcherUp();
     test.skip(!mailUp, `no mail catcher at ${MAILHOG}`);
-    const sent = await waitForMail(waiting.user.email ?? email('fin.approver'), (m) => /waiting on you/.test(readable(m)) && /^\[DMS\]/.test(subjectOf(m)));
+    const sent = await waitForMail(waiting.user.email ?? email('fin.approver'), (m) => /waiting on you\b/.test(readable(m)) && /^\[DMS\]/.test(subjectOf(m)));
     expect(readable(sent)).toMatch(/Open My Work/);
     expect(readable(sent)).toMatch(/You can turn this summary off under Settings, Notifications/);
-    const toOptedOut = (await mailContaining(optedOut.user.email ?? email('fin.head'))).filter((m) => /waiting on you/.test(readable(m)) && new Date(m.Content.Headers.Date?.[0] ?? 0).toISOString() >= startedAt);
+    const toOptedOut = (await mailContaining(optedOut.user.email ?? email('fin.head'))).filter((m) => /waiting on you\b/.test(readable(m)) && new Date(m.Content.Headers.Date?.[0] ?? 0).toISOString() >= startedAt);
     expect(toOptedOut, 'no digest mail for a person who turned it off').toHaveLength(0);
   });
 });
