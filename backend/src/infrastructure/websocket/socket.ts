@@ -9,6 +9,7 @@ import { getCachedUserDepartments, cacheUserDepartments, loadUserDepartmentIds }
 import { getRedis } from "../cache/redis.js";
 import { withWorkerTenantContext } from "../../shared/workerTenantContext.js";
 import { socketConnections, socketHandshakeRejections } from "../metrics.js";
+import { guardUpgradeSockets } from "./upgrade-guard.js";
 
 let io: Server | null = null;
 
@@ -164,6 +165,7 @@ export async function resolveSocketRooms(auth: SocketAuth): Promise<string[]> {
 }
 
 export function initializeSocket(server: HttpServer) {
+  guardUpgradeSockets(server);
   io = new Server(server, {
     cors: { origin: config.CLIENT_URL, credentials: true },
     ...SOCKET_OPTIONS,
