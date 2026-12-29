@@ -27,20 +27,9 @@ import { execFileSync } from 'node:child_process';
 // postcss" — was met on 2026-09-06, so it was removed rather than left to rot
 // into an exception nobody rechecks.
 //
-// 2026-10-17: node-forge (and @signpdf/signer-p12, which only depends on it) carries GHSA-86w9-cpqp-85rv, "RSA PKCS#1 v1.5
-// signature verification accepts extra nested DigestAlgorithm elements". The advisory range is "*" and node-forge 1.4.0 is the
-// latest release, so there is no version to move to. DMS uses node-forge to create its own CA and certificates, to sign, and to
-// verify (signing.service.ts, publicKey.verify and caCert.verify) signatures it created itself; it does not accept signatures from
-// outside. That limits the exposure but does not remove it, so this is a tracked exception, not a dismissal.
+// node-forge (and @signpdf/signer-p12 through it) was accepted here from 2026-10-17 for GHSA-86w9-cpqp-85rv until a fixed release
+// existed; DMS moved to node-forge 1.5.0 on 2026-12-29, so both entries are gone.
 const ACCEPTED = {
-  'node-forge': {
-    reason: 'GHSA-86w9-cpqp-85rv has no patched release; DMS verifies only signatures it produced with its own CA',
-    removeWhen: 'node-forge publishes a fixed release (check each month), or signature verification moves to Node crypto; re-review by 2026-12-31',
-  },
-  '@signpdf/signer-p12': {
-    reason: 'flagged only through node-forge (same advisory)',
-    removeWhen: 'node-forge is fixed',
-  },
   // 2026-10-31: decode-uri-component GHSA-vcc3-ghjq-m6fr and GHSA-qr28-fpjm-wq7f (denial of service on malformed percent-encoded input), reached
   // as minio -> query-string -> decode-uri-component. minio 8.0.7 is the latest release and still depends on query-string 7, so there is no version
   // to move to (npm's suggested "fix", minio@7.1.3, is a downgrade). The MinIO client is only used when STORAGE_DRIVER=minio; the live server runs the
