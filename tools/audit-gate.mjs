@@ -30,13 +30,14 @@ import { execFileSync } from 'node:child_process';
 // node-forge (and @signpdf/signer-p12 through it) was accepted here from 2026-10-17 for GHSA-86w9-cpqp-85rv until a fixed release
 // existed; DMS moved to node-forge 1.5.0 on 2026-12-29, so both entries are gone.
 const ACCEPTED = {
-  // 2026-10-31: decode-uri-component GHSA-vcc3-ghjq-m6fr and GHSA-qr28-fpjm-wq7f (denial of service on malformed percent-encoded input), reached
-  // as minio -> query-string -> decode-uri-component. minio 8.0.7 is the latest release and still depends on query-string 7, so there is no version
-  // to move to (npm's suggested "fix", minio@7.1.3, is a downgrade). The MinIO client is only used when STORAGE_DRIVER=minio; the live server runs the
-  // local-disk driver, and where it is used the strings it parses are the ones DMS builds for its own MinIO server, not user input.
+  // decode-uri-component GHSA-vcc3-ghjq-m6fr and GHSA-qr28-fpjm-wq7f (denial of service on malformed percent-encoded input), reached as
+  // minio -> query-string -> decode-uri-component. Accepted 2026-10-31, re-reviewed 2026-12-29. A fixed release exists (0.5.1), but it is an
+  // ES module with no CommonJS entry, and query-string 7 loads it with require() and calls the result, so an override would break query-string;
+  // minio 8.0.7 (still the latest) asks for query-string 7, and npm's suggested "fix" (minio 7.1.3) is a downgrade. The decoder runs only in
+  // query-string's parse functions; minio 8.0.7 calls only stringify (6 call sites), so no input reaches it, whichever storage driver is used.
   'decode-uri-component': {
-    reason: 'two DoS advisories on malformed percent-encoded input; no patched path (minio 8.0.7, the latest, still pulls query-string 7); the MinIO driver is not used on the live server',
-    removeWhen: 'minio drops query-string 7 or query-string moves to a patched decode-uri-component (check each month); re-review by 2026-12-31',
+    reason: 'reached only through minio -> query-string 7; minio calls only stringify, never a parse function, so the decoder never runs; the fixed 0.5.1 is ESM only and cannot be forced under query-string 7',
+    removeWhen: 'minio drops query-string 7; re-review by 2027-03-24',
   },
   'query-string': {
     reason: 'flagged only through decode-uri-component (same advisories)',
