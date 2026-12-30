@@ -1,0 +1,138 @@
+// The code check behind the assistant's rules, the size limits that keep a request under the provider's per-minute token limit, and the
+// wait-once-then-say-so behaviour on a rate-limit answer. Every person here is made up.
+
+import { nameCandidates, squash, verifyNames } from "../src/modules/rag/nameCheck.js";
+import { NOT_FOUND_CONFIRM } from "../src/modules/rag/assistantRules.js";
+
+const mockChat = jest.fn();
+jest.mock("../src/modules/ai/llmClient.js", () => {
+  const actual = jest.requireActual("../src/modules/ai/llmClient.js");
+  return { ...actual, llmChat: (...a: unknown[]) => mockChat(...a) };
+});
+
+import { runAssistantTurn, trimHistory, CHAT_HISTORY_MESSAGES, CHAT_HISTORY_CHARS } from "../src/modules/rag/assistantChat.js";
+import { rateLimitWaitMs, RATE_LIMIT_MAX_WAIT_MS } from "../src/modules/ai/llmClient.js";
+
+const LETTER = 'Hi Sam (Chief Engineer), I want to write down where the pump project stands. Thank you, Rita Okafor';
+
+describe("nameCandidates", () => {
+  it("finds full names, drops sentence starters, job titles and dates", () => {
+    expect(nameCandidates("Sam is addressed as Chief Engineer in a note from Rita Okafor.")).toEqual(["Rita Okafor"]);
+    expect(nameCandidates("The note is dated December 2026 and addresses Chief Technology Officer duties.")).toEqual([]);
+    expect(nameCandidates("Tomas Lindqvist stored the file.")).toEqual(["Tomas Lindqvist"]);
+  });
+  it("keeps an initial inside a name", () => {
+    expect(nameCandidates("It is signed Rita B Okafor.")).toEqual(["Rita B Okafor"]);
+  });
+  it("splits a name from the job title written after it", () => {
+    expect(nameCandidates("Rita Okafor Chief Engineer signed it.")).toEqual(["Rita Okafor"]);
+  });
+});
+
+describe("verifyNames", () => {
+  it("leaves an answer alone when every full name is written in what the model was given", () => {
+    const answer = "Sam is addressed as Chief Engineer in a note from Rita Okafor. I found nothing else about Sam.";
+    expect(verifyNames(answer, ["Where is Sam?", LETTER])).toEqual({ text: answer, removed: [] });
+  });
+
+  it("a person with only a first name: a surname made up from an earlier answer is taken out", () => {
+    // The earlier answer was about Rita Okafor; the model completed Sam with her surname. The earlier answer is not part of the sources.
+    const answer = "Sam Okafor, Chief Engineer, is addressed in the note.\nSam is addressed as Chief Engineer in a note from Rita Okafor.";
+    const out = verifyNames(answer, ["what about sam", LETTER]);
+    expect(out.removed).toEqual(["Sam Okafor"]);
+    expect(out.text).not.toContain("Sam Okafor");
+    expect(out.text).toContain("a note from Rita Okafor");
+    expect(out.text).toMatch(/left out a name that is not written/i);
+  });
+
+  it("a person in no document: a name the model invented leaves only the honest sentence", () => {
+    const out = verifyNames("Jonas Peretz is the head of finance.", ["who is jonas", LETTER]);
+    // The question says only "jonas": the full name is not in the sources.
+    expect(out.removed).toEqual(["Jonas Peretz"]);
+    expect(out.text).toBe(NOT_FOUND_CONFIRM);
+  });
+
+  it("accepts a name that is only in the question, the title of a document or who stored it", () => {
+    expect(verifyNames("Mira Haddad is not mentioned.", ["tell me about Mira Haddad"]).removed).toEqual([]);
+    expect(verifyNames("See Pump Review Notes for more.", ["Pump Review Notes", "text"]).removed).toEqual([]);
+    expect(verifyNames("Tomas Lindqvist stored it.", ["Tomas Lindqvist"]).removed).toEqual([]);
+  });
+
+  it("matches a name across line breaks and punctuation in a scanned text", () => {
+    expect(squash("Rita\n Okafor,")).toBe("ritaokafor");
+    expect(verifyNames("The note is from Rita Okafor.", ["Thank you,\nRita  Okafor"]).removed).toEqual([]);
+  });
+
+  it("a letter from one person to another: neither name is given to the other", () => {
+    const out = verifyNames("Sam Lindqvist wrote the note to Rita Okafor.", ["who wrote it", LETTER, "Tomas Lindqvist"]);
+    expect(out.removed).toEqual(["Sam Lindqvist"]);
+  });
+});
+
+describe("trimHistory", () => {
+  it("keeps the last few user and assistant messages, shortened", () => {
+    const history = Array.from({ length: 9 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: `${i}`.repeat(2000) }));
+    const out = trimHistory(history);
+    expect(out).toHaveLength(CHAT_HISTORY_MESSAGES);
+    expect(out.every((m) => (m.content ?? "").length <= CHAT_HISTORY_CHARS + 1)).toBe(true);
+    expect((out[out.length - 1]!.content ?? "").startsWith("8")).toBe(true);
+  });
+  it("drops anything that is not user or assistant text", () => {
+    expect(trimHistory([{ role: "system", content: "x" }, { role: "tool", content: "y" }, { role: "user", content: 5 }, null])).toEqual([]);
+    expect(trimHistory("nope")).toEqual([]);
+  });
+});
+
+describe("runAssistantTurn", () => {
+  beforeEach(() => mockChat.mockReset());
+
+  it("checks the final answer against the tool results of this turn only, not against the earlier answer in the history", async () => {
+    mockChat
+      .mockResolvedValueOnce({ text: "", toolCalls: [{ id: "c1", name: "search_document_text", arguments: { query: "Sam" } }], usage: { inputTokens: 100, outputTokens: 5 } })
+      .mockResolvedValueOnce({ text: "Sam Okafor is the Chief Engineer.", toolCalls: [], usage: { inputTokens: 200, outputTokens: 10 } });
+    const turn = await runAssistantTurn({
+      system: "rules",
+      tools: [],
+      history: [
+        { role: "user", content: "who is rita" },
+        { role: "assistant", content: "Rita Okafor wrote the pump note." },
+      ],
+      message: "what about sam",
+      execute: async () => JSON.stringify({ passages: [{ title: "Pump note", text: LETTER }] }),
+    });
+    expect(turn.removedNames).toEqual(["Sam Okafor"]);
+    expect(turn.reply).toBe(NOT_FOUND_CONFIRM);
+    expect(turn.rounds).toBe(2);
+    expect(turn.inputTokens).toBe(300);
+    expect(turn.outputTokens).toBe(15);
+    // The earlier answer went to the model as it was, in the history, and the question after it.
+    const firstMessages = mockChat.mock.calls[0]![0].messages;
+    expect(firstMessages.slice(0, 3).map((m: { content: string }) => m.content)).toEqual(["who is rita", "Rita Okafor wrote the pump note.", "what about sam"]);
+  });
+
+  it("passes an answer whose names are in the retrieved text", async () => {
+    mockChat
+      .mockResolvedValueOnce({ text: "", toolCalls: [{ id: "c1", name: "search_document_text", arguments: {} }] })
+      .mockResolvedValueOnce({ text: "Sam is addressed as Chief Engineer in a note from Rita Okafor. I found nothing else about Sam, and no last name.", toolCalls: [] });
+    const turn = await runAssistantTurn({
+      system: "rules",
+      tools: [],
+      history: [],
+      message: "who is sam",
+      execute: async () => JSON.stringify({ passages: [{ title: "Pump note", text: LETTER }] }),
+    });
+    expect(turn.removedNames).toEqual([]);
+    expect(turn.reply).toContain("a note from Rita Okafor");
+  });
+});
+
+describe("rateLimitWaitMs", () => {
+  it("reads Retry-After, then the provider's wording, and clamps", () => {
+    expect(rateLimitWaitMs("3", "")).toBe(3000);
+    expect(rateLimitWaitMs(null, "Please try again in 7.5s. Need more tokens?")).toBe(7500);
+    expect(rateLimitWaitMs(null, "try again in 1m3.2s")).toBe(RATE_LIMIT_MAX_WAIT_MS);
+    expect(rateLimitWaitMs(null, "try again in 450ms")).toBe(1000);
+    expect(rateLimitWaitMs(null, "something else")).toBe(5000);
+    expect(rateLimitWaitMs("9999", "")).toBe(RATE_LIMIT_MAX_WAIT_MS);
+  });
+});

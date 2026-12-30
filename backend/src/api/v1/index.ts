@@ -28,6 +28,7 @@ import { webhookRoutes } from "../../modules/webhooks/webhook.routes.js";
 import { commentRoutes } from "../../modules/comments/comments.routes.js";
 import { reportRoutes } from "../../modules/reports/reports.routes.js";
 import { aiRoutes } from "../../modules/ai/ai.routes.js";
+import { documentQuestionRoutes, contentSearchRoutes } from "../../modules/rag/rag.routes.js";
 import { formsRoutes } from "../../modules/forms/forms.routes.js";
 import { esigningRoutes, esigningPublicRoutes } from "../../modules/esigning/esigning.routes.js";
 import { lettersRoutes, lettersPublicRoutes } from "../../modules/letters/letters.routes.js";
@@ -125,6 +126,7 @@ protectedRoutes.use("/intake", intakeRoutes);
 protectedRoutes.use("/legal-hold", legalHoldRoutes);
 protectedRoutes.use("/acl", aclRoutes);
 protectedRoutes.use("/access-rules", accessRulesRoutes);
+protectedRoutes.use("/search", contentSearchRoutes);
 protectedRoutes.use("/search", searchRoutes);
 protectedRoutes.use("/notifications", notificationRoutes);
 protectedRoutes.use("/folders", folderRoutes);
@@ -133,6 +135,7 @@ protectedRoutes.use(featureFlagsRoutes); // absolute paths: /tenants/:tenantId/f
 protectedRoutes.use(commentRoutes); // absolute paths: /documents/:id/comments, /comments/:id
 protectedRoutes.use(esigningRoutes); // absolute paths: /documents/:id/signing, /signing/:id
 protectedRoutes.use("/reports", reportRoutes);
+protectedRoutes.use("/ai", documentQuestionRoutes);
 protectedRoutes.use("/ai", aiRoutes);
 protectedRoutes.use("/forms", formsRoutes);
 protectedRoutes.use("/webhooks", webhookRoutes);

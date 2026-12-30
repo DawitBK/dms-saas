@@ -28,6 +28,7 @@ import { TopBar } from '../../../shared/components/TopBar';
 import { StatusBadge } from '../../../shared/components/ui/StatusBadge';
 import { PaginationControls } from '../../../shared/components/ui/PaginationControls';
 import { PermissionGate } from '../../../shared/components/PermissionGate';
+import { InsideDocuments } from '../../../features/search/InsideDocuments';
 import { PERMISSIONS } from '../../../shared/lib/permissions';
 import { usePermissions } from '../../../shared/hooks/usePermissions';
 import { useUIStore } from '../../../state/ui.store';
@@ -289,7 +290,7 @@ export default function SearchPage() {
               Enterprise Search
             </h1>
             <p className="text-text-muted mt-1">
-              Full-text search across all accessible records via Meilisearch.
+              Search document titles, and the text inside the documents you can open.
             </p>
           </div>
 
@@ -516,7 +517,7 @@ export default function SearchPage() {
                           </span>{' '}
                           {submitted ? (
                             <>
-                              results for{' '}
+                              document matches for{' '}
                               <span className="font-bold text-indigo-700">
                                 &ldquo;{submitted}&rdquo;
                               </span>
@@ -561,6 +562,8 @@ export default function SearchPage() {
                     </div>
                   )}
 
+                  {submitted && <InsideDocuments key={submitted} query={submitted} />}
+
                   {(isLoading || isFetching) && hits.length === 0 ? (
                     <div className="space-y-3">
                       {Array.from({ length: 4 }).map((_, i) => (
@@ -571,7 +574,7 @@ export default function SearchPage() {
                     <div className="bg-surface-card rounded-2xl border border-border p-12 text-center">
                       <AlertCircle className="h-10 w-10 text-text-muted/40 mx-auto mb-3" />
                       <p className="text-text-muted font-medium">
-                        No documents found for your query.
+                        No document matched by title or filter.
                       </p>
                       <p className="text-sm text-text-muted mt-1">
                         Try different keywords or broaden your filters.
@@ -655,9 +658,7 @@ export default function SearchPage() {
                     Search the Document Repository
                   </h3>
                   <p className="text-sm text-text-muted mt-2 max-w-md mx-auto">
-                    Powered by Meilisearch — search by title, content extracted
-                    via OCR, keywords, tags, and document identifiers. Access is
-                    automatically scoped to your department.
+                    Search by title, or by what a document says.
                   </p>
                 </div>
               )}

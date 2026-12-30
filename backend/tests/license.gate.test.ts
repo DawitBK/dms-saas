@@ -142,6 +142,7 @@ describe("the read-only allowlist: every entry keeps working while expired", () 
     ["POST", "/letters/preview-pdf"],
     ["POST", "/forms/templates/preview"],
     ["POST", "/ai/chat"],
+    ["POST", "/ai/ask"],
   ];
 
   it.each(CASES)("%s %s passes", async (method, url) => {

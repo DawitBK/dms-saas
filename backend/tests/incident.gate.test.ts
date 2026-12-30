@@ -83,7 +83,7 @@ describe("with a lock file", () => {
     ["post", "/license/install"], ["post", "/license/status"],
     ["post", "/operations/health"], ["post", "/operations/ready"], ["post", "/operations/client-error"],
     ["post", "/internal/roles/tenants/t1/role-mappings/resolve"],
-    ["post", "/letters/preview-pdf"], ["post", "/forms/templates/preview"], ["post", "/ai/chat"], ["post", "/health"],
+    ["post", "/letters/preview-pdf"], ["post", "/forms/templates/preview"], ["post", "/ai/chat"], ["post", "/ai/ask"], ["post", "/health"],
   ];
   it("covers every read-only allowlist entry and every entitlement exemption with a concrete path", () => {
     for (const e of [...READ_ONLY_ALLOWLIST, ...ENTITLEMENT_EXEMPT]) {

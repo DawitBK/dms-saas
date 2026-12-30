@@ -55,6 +55,7 @@ export const READ_ONLY_ALLOWLIST: readonly AllowEntry[] = [
   { method: "POST", pattern: /^\/letters\/preview-pdf$/, why: "renders a preview, writes nothing" },
   { method: "POST", pattern: /^\/forms\/templates\/preview$/, why: "renders a preview, writes nothing" },
   { method: "POST", pattern: /^\/ai\/chat$/, why: "read-only compliance-assistant query" },
+  { method: "POST", pattern: /^\/ai\/ask$/, why: "read-only question answered from documents" },
 ];
 
 export function isAllowlisted(method: string, relPath: string): boolean {
