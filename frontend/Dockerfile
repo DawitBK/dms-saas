@@ -44,10 +44,10 @@ RUN npm run build --workspace frontend
 FROM node:22-bookworm-slim AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
-# The base image's own npm (10.9.x) bundles cross-spawn 7.0.6, which the Trivy gate flags as a fixable CRITICAL (command injection on Windows;
-# fixed in 7.1.0). Nothing here runs npm (the container starts `node` directly), and the application's own cross-spawn comes from the lockfile, so the
-# fix is the toolchain's: npm 11.21.3 no longer carries cross-spawn at all. Keep this pin; bump it, never remove the line, when a newer npm is wanted.
-RUN npm install -g npm@11.21.3 && npm cache clean --force
+# Nothing here runs npm (the container starts `node` directly), so the base image's own npm is removed: the packages bundled inside it
+# (cross-spawn once, tar now) keep turning up in the image scan, and no npm release clears them all. The application's own
+# dependencies come from the lockfile.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 
 # `standalone` already bundles just the node_modules this app actually needs —
 # static assets and public/ are excluded from it on purpose (Next.js expects

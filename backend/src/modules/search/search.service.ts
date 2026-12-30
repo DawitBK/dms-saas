@@ -58,7 +58,7 @@ function isRestricted(doc: { sensitivityLabel?: string | null; securityClassific
 // close the quote and append its own clause.
 const filterValue = (v: string) => JSON.stringify(v);
 
-async function isUserAllowedToReadDocument(user: CurrentUser, doc: { id: string; sensitivityLabel?: string | null; securityClassification?: string | null }) {
+export async function isUserAllowedToReadDocument(user: CurrentUser, doc: { id: string; sensitivityLabel?: string | null; securityClassification?: string | null }) {
   // §1: permission-based ACL bypass — users with ACL_BYPASS_ADMIN skip per-resource checks
   if (userHasPermission({ role: user.role, permissions: user.permissions as never }, PERMISSIONS.ACL_BYPASS_ADMIN)) {
     return true;

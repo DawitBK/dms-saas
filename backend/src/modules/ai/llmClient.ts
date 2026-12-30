@@ -24,6 +24,23 @@ import Anthropic from '@anthropic-ai/sdk';
 import { AppError } from '../../core/AppError.js';
 import { config } from '../../config/env.js';
 
+export const AI_BUSY_MESSAGE = 'The AI service is busy right now (its per-minute limit was reached). Please try again in a minute.';
+/** The longest a request waits before it asks the provider once more after a rate-limit answer. */
+export const RATE_LIMIT_MAX_WAIT_MS = 20_000;
+
+/** How long to wait after a 429: the Retry-After header, else "try again in 7.5s" / "1m3.2s" / "450ms" in the body, else 5 s; never above the cap or below 1 s. */
+export function rateLimitWaitMs(retryAfterHeader: string | null, body: string): number {
+  let ms = Number.NaN;
+  const header = Number(retryAfterHeader);
+  if (retryAfterHeader && Number.isFinite(header)) ms = header * 1000;
+  else {
+    const m = /try again in\s+(?:(\d+)m)?\s*([\d.]+)\s*(ms|s)/i.exec(body);
+    if (m) ms = (m[1] ? Number(m[1]) * 60_000 : 0) + (m[3]!.toLowerCase() === 'ms' ? Number(m[2]) : Number(m[2]) * 1000);
+  }
+  if (!Number.isFinite(ms)) ms = 5000;
+  return Math.min(RATE_LIMIT_MAX_WAIT_MS, Math.max(1000, Math.ceil(ms)));
+}
+
 export type LlmRole = 'system' | 'user' | 'assistant' | 'tool';
 
 export interface LlmToolCall {
@@ -249,6 +266,7 @@ async function openAiCompatibleChat(
   const MAX_TOOL_USE_ATTEMPTS = 3;
   let res!: Response;
   let errBody = '';
+  let waitedForRateLimit = false;
   for (let attempt = 1; attempt <= MAX_TOOL_USE_ATTEMPTS; attempt++) {
     res = await fetch(`${cfg.baseUrl}/chat/completions`, {
       method: 'POST',
@@ -257,6 +275,15 @@ async function openAiCompatibleChat(
     });
     if (res.ok) break;
     errBody = await res.text().catch(() => '');
+    if (res.status === 429) {
+      // The provider's per-minute limit. Wait as long as it says (at most RATE_LIMIT_MAX_WAIT_MS) and ask once more; if it is still
+      // refused, say so in plain words instead of the provider's raw message.
+      if (waitedForRateLimit) throw new AppError(429, 'ERR-AI-BUSY', AI_BUSY_MESSAGE);
+      waitedForRateLimit = true;
+      await new Promise((resolve) => setTimeout(resolve, rateLimitWaitMs(res.headers.get('retry-after'), errBody)));
+      attempt--; // the wait is not one of the tool-call retries
+      continue;
+    }
     let errorCode: unknown;
     try {
       errorCode = JSON.parse(errBody)?.error?.code;

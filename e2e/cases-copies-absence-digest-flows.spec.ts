@@ -99,12 +99,16 @@ async function waitForMail(text: string, accept: (m: Caught) => boolean = () => 
   }
   throw new Error(`no matching e-mail containing "${text}" arrived in ${timeoutMs / 1000}s; subjects seen: ${JSON.stringify(seen.map((m) => m.Content.Headers.Subject?.[0]))}`);
 }
-/** The subject as a person reads it: encoded words undone, and without the "[dev → real recipient]" mark that EMAIL_REDIRECT_TO puts in front. */
-const subjectOf = (m: Caught) => {
-  const bytes = (m.Content.Headers.Subject?.[0] ?? '').replace(/\?=\s+=\?/g, '?==?').replace(/=\?utf-8\?([qb])\?([^?]*)\?=/gi, (_, kind, word) =>
-    (kind.toLowerCase() === 'b' ? Buffer.from(word, 'base64').toString('latin1') : word.replace(/_/g, ' ').replace(/=([0-9A-F]{2})/gi, (__: string, h: string) => String.fromCharCode(parseInt(h, 16)))));
-  return Buffer.from(bytes, 'latin1').toString('utf8').replace(/^\[dev → [^\]]*\] /, '');
-};
+/** A header as a person reads it: MailHog returns non-ASCII headers as MIME encoded words (RFC 2047). */
+function decodeHeader(value: string): string {
+  const word = /=\?utf-8\?([qb])\?([^?]*)\?=/gi;
+  return value.replace(/\?=\s+(?==\?)/g, '?=').replace(/(?:=\?utf-8\?[qb]\?[^?]*\?=)+/gi, (run) =>
+    Buffer.concat([...run.matchAll(word)].map(([, kind, text]) => kind.toLowerCase() === 'b'
+      ? Buffer.from(text, 'base64')
+      : Buffer.from(text.replace(/_/g, ' ').replace(/=([0-9A-F]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16))), 'latin1'))).toString('utf8'));
+}
+/** The subject the product wrote. With EMAIL_REDIRECT_TO set the mailer puts "[dev → who]" in front, which also forces the encoding. */
+const subjectOf = (m: Caught) => decodeHeader(m.Content.Headers.Subject?.[0] ?? '').replace(/^\[dev → [^\]]*\]\s*/, '');
 /** The raw message with quoted-printable undone, so wording can be searched whatever the line breaks did to it. */
 const readable = (m: Caught) => m.Raw.Data.replace(/=\r?\n/g, '').replace(/=([0-9A-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
 let mailUp = false;

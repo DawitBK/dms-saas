@@ -98,3 +98,6 @@ describe("assertDocumentTypeInScope", () => {
     expect(() => svc.assertDocumentTypeInScope({ departmentId: "dept-2" }, dept, admin as never)).not.toThrow();
   });
 });
+
+// Makes this file a module, so its top-level names do not collide with another suite compiled by the same worker.
+export {};

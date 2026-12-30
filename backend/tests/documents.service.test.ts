@@ -369,3 +369,6 @@ describe("documents service", () => {
     expect(mockDocument.create).not.toHaveBeenCalled();
   });
 });
+
+// Makes this file a module, so its top-level names do not collide with another suite compiled by the same worker.
+export {};

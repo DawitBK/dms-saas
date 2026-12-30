@@ -6,8 +6,10 @@
 **/.next
 **/.git
 **/*.log
+# Every env file holds or can hold secrets: .env.development, .env.production and .env.mirror too, not only .env.
 **/.env
-**/.env.local
+**/.env.*
+!**/.env*.example
 # Runtime document storage only (backend/storage). A bare **/storage also matched
 # source directories (backend/src/infrastructure/storage, frontend/app/dashboard/storage),
 # which broke the image build.

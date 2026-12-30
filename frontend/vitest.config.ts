@@ -19,6 +19,10 @@ export default defineConfig({
     css: false,
     include: ['**/*.test.{ts,tsx}'],
     exclude: ['node_modules', '.next'],
+    // Every run also writes its full result (each failed test with its error) to a git-ignored file, so a failure that scrolls past or is cut by a
+    // pipe is still there to read afterwards. A run with --reporter=... on the command line replaces this.
+    reporters: ['default', 'json'],
+    outputFile: { json: './test-results/vitest-last-run.json' },
   },
   resolve: {
     alias: {

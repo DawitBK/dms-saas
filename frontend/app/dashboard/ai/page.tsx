@@ -10,6 +10,7 @@ import { PermissionGate } from '../../../shared/components/PermissionGate';
 import { PERMISSIONS } from '../../../shared/lib/permissions';
 import { apiClient } from '../../../shared/lib/apiClient';
 import { aiUnavailableReason, useAiStatus } from '../../../shared/hooks/useAiStatus';
+import { MarkdownLite } from '../../../shared/components/MarkdownLite';
 
 type ChatMessage = { role: 'user' | 'assistant'; content: string };
 
@@ -43,7 +44,7 @@ export default function AIPage() {
             <PageHeader title="Compliance Assistant" subtitle="Ask about document activity, audit events, and compliance signals scoped to your tenant." />
             <div className="ui-card mt-5 min-h-[560px] flex flex-col">
               <div className="flex-1 space-y-3 overflow-y-auto pr-1">
-                {history.length === 0 ? <div className="h-full min-h-[360px] flex flex-col items-center justify-center text-center"><Bot className="h-10 w-10 mb-3" style={{ color: 'var(--brand-600)' }} /><p className="text-sm" style={{ color: 'var(--text-muted)' }}>Try asking: Which documents had unusual access this week?</p></div> : history.map((m, i) => <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}><div className="max-w-[78%] rounded-xl px-4 py-3 text-sm whitespace-pre-wrap" style={{ background: m.role === 'user' ? 'var(--brand-600)' : 'var(--surface-raised)', color: m.role === 'user' ? '#fff' : 'var(--text-primary)' }}>{m.content}</div></div>)}
+                {history.length === 0 ? <div className="h-full min-h-[360px] flex flex-col items-center justify-center text-center"><Bot className="h-10 w-10 mb-3" style={{ color: 'var(--brand-600)' }} /><p className="text-sm" style={{ color: 'var(--text-muted)' }}>Try asking: Which documents had unusual access this week?</p></div> : history.map((m, i) => <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}><div className="max-w-[78%] rounded-xl px-4 py-3 text-sm" style={{ background: m.role === 'user' ? 'var(--brand-600)' : 'var(--surface-raised)', color: m.role === 'user' ? '#fff' : 'var(--text-primary)' }}>{m.role === 'user' ? <span className="whitespace-pre-wrap">{m.content}</span> : <MarkdownLite text={m.content} />}</div></div>)}
                 {chat.isPending && <div className="text-sm" style={{ color: 'var(--text-muted)' }}>Thinking...</div>}
               </div>
               {unavailable && <p role="status" className="mt-4 rounded-lg px-3 py-2 text-xs" style={{ background: 'var(--surface-raised)', color: 'var(--text-secondary)' }}>{unavailable}</p>}

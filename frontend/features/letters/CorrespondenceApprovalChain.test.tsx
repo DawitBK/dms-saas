@@ -72,7 +72,7 @@ describe('CorrespondenceApprovalChain', () => {
               status: 'APPROVED',
               comment: null,
               decidedBy: 'user-99',
-              decidedByUser: { id: 'user-99', firstName: 'Amanuel', lastName: 'Tesfaye', email: 'amanuel@examplecorp.com' },
+              decidedByUser: { id: 'user-99', firstName: 'Alex', lastName: 'Sample', email: 'alex@examplecorp.com' },
               decidedAt: '2026-08-15T09:00:00.000Z',
             },
           ],
@@ -83,7 +83,7 @@ describe('CorrespondenceApprovalChain', () => {
     // "to" line still names the role it was owed to...
     expect(screen.getByText(/to DEPT MANAGER/)).toBeInTheDocument();
     // ...but the actual decider is named explicitly, distinct from the role.
-    expect(screen.getByText(/decided by Amanuel Tesfaye \(amanuel@examplecorp.com\)/)).toBeInTheDocument();
+    expect(screen.getByText(/decided by Alex Sample \(alex@examplecorp.com\)/)).toBeInTheDocument();
   });
 
   it('does not claim a decider for a step nobody has decided yet', () => {

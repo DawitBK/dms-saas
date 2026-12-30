@@ -1,4 +1,5 @@
 // SPRINT-1/6: add and guard JWT mock/external verifier settings plus production-only safety checks.
+import { isPrivateUrl } from '../modules/rag/privateUrl.js';
 import fs from "node:fs";
 import path from "node:path";
 import { config as loadDotenv } from "dotenv";
@@ -704,7 +705,25 @@ const envSchema = z.object({
   GROQ_VISION_MODEL: optionalString,
   OPENAI_VISION_MODEL: z.string().default('gpt-4o-mini'),
   AI_VISION_MODEL: optionalString,
-  ANTHROPIC_VISION_MODEL: z.string().default('claude-sonnet-4-6')
+  ANTHROPIC_VISION_MODEL: z.string().default('claude-sonnet-4-6'),
+  // Text recognition for scans (shared/ocr.ts). Languages are tesseract codes joined with "+". Language files are kept in
+  // OCR_DATA_DIR and downloaded there once if missing. Pages past OCR_MAX_PDF_PAGES in one file are not read.
+  OCR_LANGS: z.string().regex(/^[a-z_]{3,}(\+[a-z_]{3,})*$/, 'tesseract language codes joined with "+", for example eng+amh').default('eng+amh'),
+  OCR_DATA_DIR: z.string().default('.'),
+  OCR_MAX_PDF_PAGES: z.coerce.number().int().min(1).max(1000).default(50),
+  // Search inside documents (modules/rag). Words need nothing more. Meaning needs a local embeddings model behind an OpenAI-compatible
+  // /v1/embeddings (Ollama, LM Studio). Indexing sends every document's full text there, so only a private address is accepted.
+  RAG_ENABLED: boolFromString.default(true),
+  RAG_INDEX_SECONDS: z.coerce.number().int().min(10).max(3600).default(60),
+  EMBEDDINGS_URL: optionalString.refine((v) => !v || isPrivateUrl(v), {
+    message: 'EMBEDDINGS_URL must be a loopback or private-network address: the full text of documents is sent to it',
+  }),
+  EMBEDDINGS_MODEL: z.string().default('bge-m3'),
+  // Some models expect a prefix (nomic-embed-text: "search_query: " and "search_document: "). bge-m3 needs none.
+  EMBEDDINGS_QUERY_PREFIX: z.string().default(''),
+  EMBEDDINGS_DOCUMENT_PREFIX: z.string().default(''),
+  // Passages less similar to the question than this are not offered as matches by meaning. Depends on the model.
+  RAG_MIN_SIMILARITY: z.coerce.number().min(-1).max(1).default(0.45)
 })
   /**
    * Cross-field requirements: a subsystem's credentials are required only when

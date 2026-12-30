@@ -35,7 +35,7 @@ Example Corp needed a records-management system that could:
 | CAMS correspondence | Outgoing/incoming letters, maker–checker–approver chain, gap-free reference numbers, QR public verification, cross-reference threading — `modules/letters/` |
 | E-signing | Serial/parallel multi-recipient ceremonies, internal + external (access-token) signers, PAdES-signed flattened copies on completion — `modules/esigning/` |
 | Forms engine | State-guarded templates (`draft→pending_approval→active→deprecated`), pdfme-rendered instances filed as first-class Documents — `modules/forms/` |
-| OCR | Tesseract.js + pdfjs-dist text-layer extraction for digital PDFs, `@napi-rs/canvas` rasterization for scans — `OCRWorker` |
+| OCR | Tesseract.js + pdfjs-dist text-layer extraction for digital PDFs, `canvas` rasterization for scanned pages — `OCRWorker` |
 | Search | Meilisearch **[CFG]** with PostgreSQL ILIKE fallback — `modules/search/` |
 | Storage | MinIO **[CFG]** with local-disk fallback — `infrastructure/storage/` |
 | Retention & disposal | Policy-driven retention, two-stage purge (trash → 7-day cooling → certified destruction), maker–checker on manual purges |
@@ -1017,7 +1017,7 @@ Local-disk storage means DMS's document corpus grows the underlying disk directl
 `OCRWorker` (`infrastructure/queue/workers/OCRWorker.ts`) consumes the `OCR` outbox channel. Two distinct extraction paths depending on source format:
 
 1. **Digital PDFs** (text already embedded): exact text-layer extraction via `pdfjs-dist` — no OCR guesswork needed, fast, and yields perfect text (not OCR-confidence-scored, since there's nothing probabilistic about it).
-2. **Image-only scans / non-searchable PDFs**: rasterized page-by-page via `sharp`/`@napi-rs/canvas` into images, then run through `tesseract.js`'s OCR engine, capped at **10 pages** per document (a documented ceiling — a large scanned book is not the target use case).
+2. **Pages without a text layer** (decided page by page): rasterized with `canvas` (node-canvas) and read by `tesseract.js` with the `OCR_LANGS` languages (`eng+amh`), at most `OCR_MAX_PDF_PAGES` (50) pages per document; the worker logs a warning when pages are left out.
 
 Language detection (`franc`) runs over the extracted text to tag the document's detected language, informing downstream metadata.
 
@@ -1040,7 +1040,7 @@ The worker's own file header carries a specific, non-obvious warning: `documents
 ### 15.6 Operational troubleshooting
 
 - **Symptom**: a document sits at `ocrStatus: pending` indefinitely. **Check**: `GET /operations/pipeline-metrics`'s `ocr.available` — if `false`, no OCR job has ever completed in this process (cross-process Redis-backed counters, since the worker runs in a separate process from the API — an in-process read here would always show 0). **Check**: `GET /operations/outbox` for a stuck `OCR`-channel row with `attempts` near the max.
-- **Symptom**: Amharic/non-Latin OCR text looks wrong. `tesseract.js`'s language pack selection depends on `franc`'s detection being correct on the raw (pre-OCR) extracted-text guess; a scanned image with no prior text layer relies purely on tesseract's own recognition quality for that language.
+- **Symptom**: Amharic/non-Latin OCR text looks wrong. Pages are read with `OCR_LANGS` (`eng+amh`); another script needs adding there. Heavy noise or faded print lowers accuracy, shown as `LOW_CONFIDENCE`.
 
 ---
 

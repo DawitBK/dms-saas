@@ -1844,6 +1844,7 @@ export async function uploadVersion(
       {
         currentVersion: nextVer,
         latestVersionId: versionId,
+        ocrStatus: 'PENDING', // the status belonged to the text of the version before this one
         // M7: drop the settled document back to DRAFT so it must be resubmitted
         // for approval; also clear any stale approvalStatus.
         ...(needsReapproval ? { status: 'DRAFT', approvalStatus: 'NOT_REQUIRED' } : {}),
@@ -1873,6 +1874,14 @@ export async function uploadVersion(
           departmentId: document.departmentId,
         }),
       },
+      { transaction: tx },
+    );
+    // Without this only a document's first version was ever read, so Search kept the old text and the AI features had none.
+    await OutboxEvent.bulkCreate(
+      [
+        { documentId: id, type: 'OCR_PROCESSING', channel: 'OCR', payload: JSON.stringify({ documentId: id, versionId, tenantId: document.tenantId }) },
+        { documentId: id, type: 'SEARCH_INDEX', channel: 'SEARCH_INDEX', payload: JSON.stringify({ documentId: id, tenantId: document.tenantId }) },
+      ],
       { transaction: tx },
     );
   });
@@ -2043,6 +2052,7 @@ export async function rollbackVersion(
       {
         currentVersion: nextVer,
         latestVersionId: newVersionId,
+        ocrStatus: 'PENDING',
         ...(rbNeedsReapproval ? { status: 'DRAFT', approvalStatus: 'NOT_REQUIRED' } : {}),
       },
       { transaction: tx },
@@ -2051,6 +2061,14 @@ export async function rollbackVersion(
     if (rbNeedsReapproval) {
       await voidInFlightCeremoniesOnReapproval(id, priorStatusForReapproval, tx);
     }
+    // The new version is a new row without text: read it like an upload.
+    await OutboxEvent.bulkCreate(
+      [
+        { documentId: id, type: 'OCR_PROCESSING', channel: 'OCR', payload: JSON.stringify({ documentId: id, versionId: newVersionId, tenantId: document.tenantId }) },
+        { documentId: id, type: 'SEARCH_INDEX', channel: 'SEARCH_INDEX', payload: JSON.stringify({ documentId: id, tenantId: document.tenantId }) },
+      ],
+      { transaction: tx },
+    );
   });
 
   await writeAuditLog({

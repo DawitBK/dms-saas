@@ -1,12 +1,12 @@
 import { isAiConfigured } from "../../../modules/ai/llmClient.js";
 import { Worker, Job, Queue } from "bullmq";
-import sharp from "sharp";
-import { createWorker } from "tesseract.js";
-import { franc } from "franc";
 import { getRedis } from "../../cache/redis.js";
-import { Document, DocumentVersion, initModels, connectDB } from "../../database/index.js";
+import { Document, DocumentVersion, OutboxEvent, initModels, connectDB } from "../../database/index.js";
 import { logger } from "../../../core/logger.js";
+import { config } from "../../../config/env.js";
+import { createRecogniser, type Recognised } from "../../../shared/ocr.js";
 import { fetchAndDecrypt } from "../../../modules/documents/documentCrypto.js";
+import { extractOfficeText, officeKindOf, OfficeTextError } from "../../../modules/documents/officeText.js";
 import { fileTypeFromBuffer } from "file-type";
 import { enqueueWebsocketEvent } from "../outbox.js";
 import { withWorkerTenantContext } from "../../../shared/workerTenantContext.js";
@@ -35,55 +35,6 @@ async function emitOcrCompleted(documentId: string, ocrStatus: string, tenantId?
   }
 }
 
-// Map ISO 639-3 (franc output) to tesseract language codes
-const FRANC_TO_TESSERACT: Record<string, string> = {
-  eng: "eng",
-  amh: "amh",
-  fra: "fra",
-  deu: "deu",
-  spa: "spa",
-  por: "por",
-  ara: "ara",
-  zho: "chi_sim",
-  jpn: "jpn",
-  kor: "kor",
-};
-
-function detectLanguage(text: string): string {
-  if (!text || text.length < 20) return "eng";
-  const lang = franc(text, { minLength: 10 });
-  return FRANC_TO_TESSERACT[lang] ?? "eng";
-}
-
-/** Sharp preproc+ two-pass tesseract (eng sample → detected language). */
-async function ocrImageBuffer(buffer: Buffer): Promise<{ text: string; confidence: number }> {
-  const processedBuffer = await sharp(buffer).grayscale().normalize().sharpen().toBuffer();
-
-  // First pass: quick scan with 'eng' to get enough text for language detection
-  const detectionWorker = await createWorker("eng");
-  const { data: sampleData } = await detectionWorker.recognize(processedBuffer);
-  await detectionWorker.terminate();
-
-  const tessLang = detectLanguage(sampleData.text);
-  let text = sampleData.text;
-  let confidence = sampleData.confidence;
-
-  // Second pass: only if a non-English language was detected
-  if (tessLang !== "eng") {
-    try {
-      const fullWorker = await createWorker(tessLang);
-      const { data } = await fullWorker.recognize(processedBuffer);
-      await fullWorker.terminate();
-      text = data.text;
-      confidence = data.confidence;
-    } catch {
-      // Language model unavailable — keep first-pass result
-      logger.warn({ tessLang }, "language model unavailable, using eng result");
-    }
-  }
-  return { text, confidence };
-}
-
 // PDF handling: digital PDFs carry a text layer pdfjs extracts directly (no
 // OCR, no rasterizing); image-only scans are rendered page-by-page through
 // `canvas` (node-canvas/Cairo) into the tesseract pipeline.
@@ -98,65 +49,88 @@ async function ocrImageBuffer(buffer: Buffer): Promise<{ text: string; confidenc
 // segfault kills the process below the V8/libuv layer, no try/catch here or
 // uncaughtException/unhandledRejection handler in main.ts/bin/worker.ts could
 // ever have caught it — do not swap this back to @napi-rs/canvas.
-const PDF_TEXT_LAYER_MIN_CHARS = 100; // below this, treat as a scan
-const PDF_MAX_TEXT_PAGES = 200;
-const PDF_MAX_OCR_PAGES = 10; // rasterized OCR is expensive — cap it
+const PDF_PAGE_MIN_CHARS = 50; // a page with less text layer than this is read as a picture
+const PDF_MAX_TEXT_PAGES = 1000; // far past what the search index keeps (rag/chunk.ts MAX_CHUNKS)
 // Guard against pathological page dimensions blowing up the rasterized
 // canvas allocation (width*height*4 bytes) regardless of which native canvas
 // library is in use.
 const PDF_MAX_OCR_PIXELS = 30_000_000; // ~30MP, well above any print-quality A4/A3 page at scale 2
 
-async function extractPdf(buffer: Buffer): Promise<{ text: string; confidence: number }> {
+/**
+ * Text of a PDF, page by page: the text layer where a page has one, recognition where it does not. A file may mix both (a typed
+ * letter with a signed, scanned annex), so the choice is made for each page, not once for the file.
+ */
+export async function extractPdf(buffer: Buffer): Promise<{ text: string; confidence: number }> {
   const pdfjs: any = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const doc = await pdfjs.getDocument({
     data: new Uint8Array(buffer),
     disableFontFace: true,
     isEvalSupported: false,
   }).promise;
+  const reader = createRecogniser();
 
   try {
-    let layerText = "";
-    const textPages = Math.min(doc.numPages, PDF_MAX_TEXT_PAGES);
-    for (let i = 1; i <= textPages; i++) {
-      const page = await doc.getPage(i);
-      const tc = await page.getTextContent();
-      layerText += tc.items.map((it: any) => it.str ?? "").join(" ") + "\n";
-      page.cleanup();
-    }
-    if (layerText.replace(/\s+/g, "").length >= PDF_TEXT_LAYER_MIN_CHARS) {
-      // Digital text layer — exact extraction, not recognition.
-      return { text: layerText.trim(), confidence: 99 };
-    }
-
-    // Image-only scan: rasterize and OCR the first PDF_MAX_OCR_PAGES pages.
-    const { createCanvas } = await import("canvas");
     const parts: string[] = [];
     let confidenceSum = 0;
-    const ocrPages = Math.min(doc.numPages, PDF_MAX_OCR_PAGES);
-    for (let i = 1; i <= ocrPages; i++) {
+    let counted = 0;
+    let recognised = 0;
+    let skipped = 0;
+    const pages = Math.min(doc.numPages, PDF_MAX_TEXT_PAGES);
+    for (let i = 1; i <= pages; i++) {
       const page = await doc.getPage(i);
-      const viewport = page.getViewport({ scale: 2 });
-      const width = Math.ceil(viewport.width);
-      const height = Math.ceil(viewport.height);
-      if (width * height > PDF_MAX_OCR_PIXELS) {
-        logger.warn({ page: i, width, height }, "pdf page exceeds OCR raster pixel cap — skipping page");
+      try {
+        const tc = await page.getTextContent();
+        const layer: string = tc.items.map((it: any) => it.str ?? "").join(" ");
+        if (layer.replace(/\s+/g, "").length >= PDF_PAGE_MIN_CHARS) {
+          // Digital text layer: exact extraction, not recognition.
+          parts.push(layer);
+          confidenceSum += 99;
+          counted += 1;
+          continue;
+        }
+        const viewport = page.getViewport({ scale: 2 });
+        const width = Math.ceil(viewport.width);
+        const height = Math.ceil(viewport.height);
+        if (recognised >= config.OCR_MAX_PDF_PAGES || width * height > PDF_MAX_OCR_PIXELS) {
+          skipped += 1;
+          if (layer.trim()) parts.push(layer);
+          continue;
+        }
+        const { createCanvas } = await import("canvas");
+        const canvas = createCanvas(width, height);
+        const canvasContext = canvas.getContext("2d");
+        await page.render({ canvasContext, viewport, canvas } as any).promise;
+        const result = await reader.read(canvas.toBuffer("image/png"));
+        recognised += 1;
+        parts.push(result.text.trim() ? result.text : layer);
+        // A blank page says nothing about how well the file was read.
+        if (result.text.trim()) {
+          confidenceSum += result.confidence;
+          counted += 1;
+        }
+      } finally {
         page.cleanup();
-        continue;
       }
-      const canvas = createCanvas(width, height);
-      const canvasContext = canvas.getContext("2d");
-      await page.render({ canvasContext, viewport, canvas } as any).promise;
-      const pageResult = await ocrImageBuffer(canvas.toBuffer("image/png"));
-      parts.push(pageResult.text);
-      confidenceSum += pageResult.confidence;
-      page.cleanup();
     }
-    return {
-      text: parts.join("\n\n").trim(),
-      confidence: ocrPages > 0 ? confidenceSum / ocrPages : 0,
-    };
+    if (skipped > 0 || doc.numPages > pages) {
+      logger.warn(
+        { pages: doc.numPages, recognised, skipped, maxRecognised: config.OCR_MAX_PDF_PAGES },
+        "pdf only partly read: some pages are not searchable",
+      );
+    }
+    return { text: parts.join("\n\n").trim(), confidence: counted > 0 ? confidenceSum / counted : 0 };
   } finally {
+    await reader.close();
     await doc.destroy();
+  }
+}
+
+async function readImage(buffer: Buffer): Promise<Recognised> {
+  const reader = createRecogniser();
+  try {
+    return await reader.read(buffer);
+  } finally {
+    await reader.close();
   }
 }
 
@@ -167,7 +141,7 @@ export async function createOCRWorker() {
   const worker = new Worker(
     "OCR_PROCESSING",
     async (job: Job) => {
-      const { documentId, versionId, tenantId, correlationId } = job.data;
+      const { documentId, versionId, tenantId, correlationId, skipAi } = job.data;
       const logCtx = { documentId, versionId, correlationId };
       logger.info(logCtx, "starting ocr processing");
       const stopTimer = ocrProcessingDuration.startTimer();
@@ -187,6 +161,7 @@ export async function createOCRWorker() {
         // Detect actual MIME type from content (not from version.mimeType which could be spoofed)
         const detected = await fileTypeFromBuffer(plaintextBuffer);
         const mime = detected?.mime ?? version.mimeType ?? "application/octet-stream";
+        const officeKind = officeKindOf(detected?.mime, version.mimeType, version.originalFilename);
 
         let text: string;
         let confidence: number;
@@ -196,7 +171,26 @@ export async function createOCRWorker() {
           // rasterize (capped page count) into the tesseract pipeline.
           ({ text, confidence } = await extractPdf(plaintextBuffer));
         } else if (mime.startsWith("image/")) {
-          ({ text, confidence } = await ocrImageBuffer(plaintextBuffer));
+          ({ text, confidence } = await readImage(plaintextBuffer));
+        } else if (officeKind) {
+          try {
+            const read = await extractOfficeText(plaintextBuffer, officeKind);
+            text = read.text;
+            if (read.cut) logger.warn(logCtx, "office file has more text than is kept; the end was not read");
+          } catch (error) {
+            if (!(error instanceof OfficeTextError)) throw error;
+            // The file itself is the problem (damaged, protected, too large), so a retry or an admin alert would not help. FAILED says on the
+            // document page that no text was extracted.
+            logger.warn({ ...logCtx, problem: error.problem, reason: error.message }, "office file could not be read");
+            await recordOcrOutcome("failed");
+            stopTimer({ outcome: "failed" });
+            await inTenantCtx(() => Document.update({ ocrStatus: "FAILED" }, { where: { id: documentId } }));
+            await emitOcrCompleted(documentId, "FAILED", tenantId);
+            return;
+          }
+          // Exact text, like a PDF's text layer. A sound file with no text in it (only pictures, say) goes to the OCR review list
+          // (LOW_CONFIDENCE) instead of counting as read.
+          confidence = text ? 99 : 0;
         } else {
           logger.warn({ ...logCtx, mime }, "unsupported MIME type for OCR — skipping");
           await recordOcrOutcome("unsupported");
@@ -221,13 +215,26 @@ export async function createOCRWorker() {
             },
             { where: { id: documentId } }
           );
+          // The index entry made at upload time has no text yet: this job had not run. Index again now that there is some, unless the document
+          // was deleted meanwhile (indexing it would bring it back into Search). The passages index (modules/rag) needs no event: its periodic
+          // pass reads the latest version's saved text.
+          const current = await Document.findByPk(documentId, { attributes: ["deletedAt", "tenantId"] });
+          if (current && !current.deletedAt) {
+            await OutboxEvent.create({
+              documentId,
+              type: "SEARCH_INDEX_UPSERT",
+              channel: "SEARCH_INDEX",
+              payload: JSON.stringify({ documentId, tenantId: current.tenantId }),
+            });
+          }
         });
         await emitOcrCompleted(documentId, finalOcrStatus, tenantId);
 
         // Enqueue AI jobs if API key is configured and text is sufficient
         // Same provider test the on-demand routes use (llmClient.resolveProvider): any of the four
         // supported providers, not only the Anthropic keys.
-        if (isAiConfigured() && text && text.trim().length >= 50) {
+        // skipAi: a backfill of old files must not send them all to the AI provider.
+        if (!skipAi && isAiConfigured() && text && text.trim().length >= 50) {
           const redis = getRedis();
           if (redis) {
             const aiQueue = new Queue("AI_PROCESSING", { connection: redis });

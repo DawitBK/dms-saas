@@ -9,9 +9,14 @@ import path from 'node:path';
  */
 const root = path.resolve(__dirname, '../..');
 
+/**
+ * Only source is read. Every folder that starts with a dot is skipped (`.next`, `.next-mirror`, `.next-release-smoke`, ...): they are build output, they
+ * differ from one machine to the next and a fresh clone has none. On a development machine `.next-release-smoke` alone held 675 of the 880 files this test
+ * used to read, so most of its disk reads were on compiled code that no one edits, and a build running at the same time could change what it saw.
+ */
 function* sourceFiles(dir: string): Generator<string> {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (['node_modules', '.next', '.next-mirror', 'test-results'].includes(e.name)) continue;
+    if (e.name.startsWith('.') || ['node_modules', 'test-results', 'playwright-report', 'coverage'].includes(e.name)) continue;
     const p = path.join(dir, e.name);
     if (e.isDirectory()) yield* sourceFiles(p);
     else if (/\.(tsx|ts|jsx|js)$/.test(e.name) && !/\.test\./.test(e.name)) yield p;

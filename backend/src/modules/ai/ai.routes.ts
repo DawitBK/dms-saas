@@ -1,5 +1,5 @@
 /**
- * AI Module — compliance chat assistant + semantic search.
+ * AI Module — compliance chat assistant, document summaries and metadata extraction.
  *
  * POST /ai/chat  — natural language queries over audit logs and documents.
  *   The LLM receives tool definitions that map to existing REST endpoints.
@@ -14,6 +14,11 @@
  */
 import { restrictAuditToVisibleActors } from '../../shared/platformAdmin.js';
 import { Router } from 'express';
+import { retrievePassages } from '../rag/retrieval.js';
+import { NO_CHAT_ANSWER } from '../rag/answer.js';
+import { CHAT_PASSAGES_NOTE, CHAT_PASSAGE_LIMIT, chatSystemPrompt, chatToolPassages } from '../rag/assistantRules.js';
+import { runAssistantTurn } from '../rag/assistantChat.js';
+import { logger } from '../../core/logger.js';
 import { asyncHandler } from '../../shared/asyncHandler.js';
 import { requirePermission, type AuthenticatedUser } from '../../shared/auth.js';
 import { requireACL, assertACLAllow } from '../../shared/resolveACL.js';
@@ -36,7 +41,7 @@ import {
   recordAiUsage,
   setAiPolicy,
 } from './aiPolicy.service.js';
-import { llmChat, type LlmChatMessage, type LlmToolDef } from './llmClient.js';
+import type { LlmToolDef } from './llmClient.js';
 import { filterDocsByDetailAcl } from '../documents/documents.service.js';
 import { getCorrelationId } from '../../shared/requestContext.js';
 import { attachErrorLogger } from '../../infrastructure/queue/queues.js';
@@ -92,6 +97,15 @@ const CHAT_TOOLS: LlmToolDef[] = [
         limit: { type: 'number', description: 'Max results, default 20' },
       },
       required: [],
+    },
+  },
+  {
+    name: 'search_document_text',
+    description: 'Find passages INSIDE documents, by words and by meaning. Use it for any question about what a document says.',
+    parameters: {
+      type: 'object',
+      properties: { query: { type: 'string', description: 'The question or topic to look for' } },
+      required: ['query'],
     },
   },
   {
@@ -211,6 +225,16 @@ async function executeTool(
     return JSON.stringify({ count: safe.length, events: safe });
   }
 
+  if (toolName === 'search_document_text') {
+    // Permissions and AI Controls are applied inside retrievePassages.
+    const found = await retrievePassages(user, String(input.query ?? '').slice(0, 1000), { forAi: true, limit: CHAT_PASSAGE_LIMIT });
+    return JSON.stringify({
+      note: CHAT_PASSAGES_NOTE,
+      passages: chatToolPassages(found.passages),
+      ...(found.withheldByAiPolicy > 0 ? { withheldByAiPolicy: found.withheldByAiPolicy } : {}),
+    });
+  }
+
   if (toolName === 'get_document_details') {
     const doc = await Document.findOne({
       where: { id: input.documentId as string, tenantId },
@@ -243,40 +267,31 @@ aiRoutes.post(
     await authorizeAiRequest({ tenantId: req.user!.tenantId, userId: req.user!.userId, feature: 'chat' });
     const tenantId = req.user!.tenantId;
 
-    const SYSTEM = `You are DMS Compliance Assistant — an AI that helps administrators understand \
-document activity, access patterns, and audit trail data for the ${tenantId} tenant.
+    const SYSTEM = chatSystemPrompt(tenantId);
 
-You have access to tools that query the live system. Use them to answer the user's question accurately.
-IMPORTANT: All data you retrieve is scoped to tenant "${tenantId}" — never reveal data from other tenants.
-Be concise and professional. When presenting document or audit data, summarize it clearly.`;
-
-    // Agentic loop: let the model use tools until it produces a final text
-    // response. llmChat() is one provider-agnostic round-trip; the loop
-    // (execute tool -> feed result back -> call again) lives here since tool
-    // execution is app-specific and shouldn't live inside the LLM client.
-    let loopMessages: LlmChatMessage[] = [
-      ...history.map((h) => ({ role: h.role, content: h.content })),
-      { role: 'user', content: message },
-    ];
-
-    let iterations = 1;
-    let result = await llmChat({ system: SYSTEM, messages: loopMessages, tools: CHAT_TOOLS, maxTokens: 1024 });
-
-    while (result.toolCalls.length > 0 && iterations < 5) {
-      loopMessages.push({ role: 'assistant', content: result.text, toolCalls: result.toolCalls });
-      for (const call of result.toolCalls) {
-        const toolResult = await executeTool(call.name, call.arguments, req.user!);
-        loopMessages.push({ role: 'tool', toolCallId: call.id, content: toolResult });
-      }
-      iterations++;
-      result = await llmChat({ system: SYSTEM, messages: loopMessages, tools: CHAT_TOOLS, maxTokens: 1024 });
-    }
+    // The model may use tools until it answers (runAssistantTurn), and every full name in its answer is checked against what it was given.
+    const turn = await runAssistantTurn({
+      system: SYSTEM,
+      tools: CHAT_TOOLS,
+      history,
+      message,
+      execute: (name, args) => executeTool(name, args, req.user!),
+    });
+    const { result, reply, rounds: iterations, inputTokens, outputTokens } = turn;
 
     await recordAiUsage({
       tenantId, userId: req.user!.userId, feature: 'chat', trigger: 'user', outcome: 'completed',
-      inputTokens: result.usage?.inputTokens ?? null, outputTokens: result.usage?.outputTokens ?? null,
+      inputTokens: inputTokens ?? null, outputTokens: outputTokens ?? null,
     });
-    res.json({ response: result.text, model: result.model, usage: result.usage });
+    if (turn.removedNames.length) logger.warn({ removed: turn.removedNames.length }, 'ai chat: a name that is not in the given text was taken out of the answer');
+    if (reply === NO_CHAT_ANSWER) {
+      // Which of the two it was (the round limit, or a model that said nothing) is only visible here.
+      logger.warn(
+        { rounds: iterations, pendingToolCalls: result.toolCalls.length, outputTokens: outputTokens ?? null },
+        'ai chat: the model returned no text',
+      );
+    }
+    res.json({ response: reply, model: result.model, usage: { ...result.usage, inputTokens, outputTokens } });
   }),
 );
 
