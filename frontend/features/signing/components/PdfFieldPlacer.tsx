@@ -13,11 +13,14 @@ import { ChevronLeft, ChevronRight, Trash2 } from 'lucide-react';
 import { downloadDocumentUrl } from '../../documents/api';
 import { apiClientBlob } from '../../../shared/lib/apiClient';
 import { useResetOnChange } from '../../../shared/hooks/useResetOnChange';
+import { pdfDocumentImport, pdfPageImport } from '../../../shared/lib/pdfWorker';
 
 // Dynamically imported (react-pdf pulls in pdfjs, a large parser this page
 // doesn't need until a document is actually being field-placed).
-const PdfDocument = dynamic(() => import('react-pdf').then((m) => m.Document), { ssr: false });
-const PdfPage = dynamic(() => import('react-pdf').then((m) => m.Page), { ssr: false });
+// The worker is pointed at inside pdfDocumentImport (shared/lib/pdfWorker.ts), before the component can mount: setting it from an effect here
+// raced react-pdf's own Document and failed with "Cannot read properties of null (reading 'sendWithPromise')" on the first preview of a session.
+const PdfDocument = dynamic(pdfDocumentImport, { ssr: false });
+const PdfPage = dynamic(pdfPageImport, { ssr: false });
 
 export type FieldType = 'signature' | 'initial' | 'date' | 'text' | 'seal';
 
@@ -99,12 +102,6 @@ export function PdfFieldPlacer({
   const [activeFieldType, setActiveFieldType] = useState<FieldType>('signature');
   const [numPages, setNumPages] = useState(1);
   const [currentPage, setCurrentPage] = useState(1);
-
-  useEffect(() => {
-    import('react-pdf').then(({ pdfjs }) => {
-      pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
-    });
-  }, []);
 
   // Everything here that is a pure function of documentId/mimeType — the
   // unsupported-type message and resetting the previous document's preview

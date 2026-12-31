@@ -10,6 +10,7 @@ import { PERMISSIONS } from '../../config/permissions.js';
 import { AuditLog, User } from '../../infrastructure/database/index.js';
 import { acknowledgeAuditChainBreak, verifyAuditChain } from './audit.service.js';
 import { parseAuditExportQuery } from './auditExportQuery.js';
+import { parseAuditListQuery } from './auditListQuery.js';
 import { toCsv } from '../../shared/csv.js';
 
 export const auditRoutes = Router();
@@ -23,14 +24,14 @@ auditRoutes.get(
     // actually passes them — callers that don't (the document-detail history
     // tab, the main dashboard widget, the integrity-check panel's count) keep
     // getting the previous behavior: tenant-scoped, newest-first, capped at 100.
-    const skip = req.query.skip !== undefined ? Number(req.query.skip) : 0;
-    const take = req.query.take !== undefined ? Math.min(Number(req.query.take), 100) : 100;
-    const eventType = req.query.eventType ? String(req.query.eventType) : undefined;
-    const q = req.query.q ? String(req.query.q).trim() : undefined;
+    const { skip, take, eventType, documentId, q } = parseAuditListQuery(
+      req.query as Record<string, unknown>,
+    );
 
     // Tenant-scoped: pre-migration rows (tenant_id NULL) are not exposed.
     const where: Record<string | symbol, unknown> = { tenantId: req.user!.tenantId };
     if (eventType) where.eventType = eventType;
+    if (documentId) where.documentId = documentId;
     if (q) {
       // eventType is text, so a substring ILIKE is safe; userId/documentId are
       // UUID columns (ILIKE on those throws a Postgres type error unless cast),
