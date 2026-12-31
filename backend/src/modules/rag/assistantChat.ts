@@ -6,12 +6,13 @@
  * the last few messages and each one is shortened (the passages are cut in retrieval and assistantRules.ts).
  */
 import { llmChat, type LlmChatMessage, type LlmChatResult, type LlmToolDef } from '../ai/llmClient.js';
-import { chatReplyText } from './answer.js';
+import { chatReplyText, normaliseCitations } from './answer.js';
 import { verifyNames } from './nameCheck.js';
 
 export const CHAT_HISTORY_MESSAGES = 4;
 export const CHAT_HISTORY_CHARS = 500;
 export const CHAT_MAX_ANSWER_TOKENS = 600;
+const CHAT_SYNTHESIS_TOKENS = 1200;
 const MAX_ROUNDS = 5;
 
 /** The last few messages, each shortened. Only user and assistant text is kept. */
@@ -57,6 +58,25 @@ export async function runAssistantTurn(opts: {
     }
     rounds++;
     result = await llmChat({ system: opts.system, messages, tools: opts.tools, maxTokens: CHAT_MAX_ANSWER_TOKENS });
+    inputTokens = add(inputTokens, result.usage?.inputTokens);
+    outputTokens = add(outputTokens, result.usage?.outputTokens);
+  }
+
+  // Reasoning models can exhaust the round cap still asking for tools or exhaust maxTokens before writing visible text;
+  // force one final plain-text pass without tool definitions so the user gets an answer or honest not-found instead of blank.
+  if (result.toolCalls.length > 0 || !normaliseCitations(result.text ?? '').trim()) {
+    rounds++;
+    result = await llmChat({
+      system: opts.system,
+      messages: [
+        ...messages,
+        {
+          role: 'user',
+          content: 'Write your final answer in plain text now using only the tool results already gathered above. If they say nothing about what was asked, say so clearly.',
+        },
+      ],
+      maxTokens: CHAT_SYNTHESIS_TOKENS,
+    });
     inputTokens = add(inputTokens, result.usage?.inputTokens);
     outputTokens = add(outputTokens, result.usage?.outputTokens);
   }

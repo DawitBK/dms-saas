@@ -69,7 +69,14 @@ export async function answerFromDocuments(user: AuthenticatedUser, question: str
   const { passages, meaningUsed, withheldByAiPolicy } = await retrievePassages(user, question, { limit: ASK_PASSAGE_LIMIT, forAi: true });
   if (!passages.length) return { answer: NOT_FOUND, found: false, sources: [], meaningUsed, withheldByAiPolicy };
 
-  const result = await llmChat({ system: SYSTEM, messages: [{ role: 'user', content: buildPrompt(question, passages) }], maxTokens: 500 });
+  let result = await llmChat({ system: SYSTEM, messages: [{ role: 'user', content: buildPrompt(question, passages) }], maxTokens: 800 });
+  let inputTokens = result.usage?.inputTokens;
+  let outputTokens = result.usage?.outputTokens;
+  if (!normaliseCitations(result.text ?? '').trim()) {
+    result = await llmChat({ system: SYSTEM, messages: [{ role: 'user', content: buildPrompt(question, passages) }], maxTokens: 1200 });
+    inputTokens = inputTokens === undefined && result.usage?.inputTokens === undefined ? undefined : (inputTokens ?? 0) + (result.usage?.inputTokens ?? 0);
+    outputTokens = outputTokens === undefined && result.usage?.outputTokens === undefined ? undefined : (outputTokens ?? 0) + (result.usage?.outputTokens ?? 0);
+  }
   const given = [question, ...passages.flatMap((p) => [p.title, p.addedBy ?? '', p.content])];
   const answer = verifyNames(normaliseCitations((result.text ?? '').trim()) || NOT_FOUND, given).text;
   const found = !answer.includes(NOT_FOUND);
@@ -86,6 +93,6 @@ export async function answerFromDocuments(user: AuthenticatedUser, question: str
     meaningUsed,
     withheldByAiPolicy,
     model: result.model,
-    usage: result.usage,
+    usage: result.usage ? { ...result.usage, inputTokens, outputTokens } : undefined,
   };
 }

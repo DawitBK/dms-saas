@@ -124,6 +124,41 @@ describe("runAssistantTurn", () => {
     expect(turn.removedNames).toEqual([]);
     expect(turn.reply).toContain("a note from Rita Okafor");
   });
+
+  it("forces one plain-text synthesis call without tools when the model returns empty text or hits the round limit", async () => {
+    mockChat
+      .mockResolvedValueOnce({ text: "", toolCalls: [{ id: "c1", name: "search_document_text", arguments: { query: "Sam" } }], usage: { inputTokens: 100, outputTokens: 20 } })
+      .mockResolvedValueOnce({ text: "", toolCalls: [], usage: { inputTokens: 150, outputTokens: 600 } })
+      .mockResolvedValueOnce({ text: "I found nothing about that in the documents you can open.", toolCalls: [], usage: { inputTokens: 160, outputTokens: 15 } });
+    const emptyRecovery = await runAssistantTurn({
+      system: "rules",
+      tools: [{ name: "search_document_text", description: "search", parameters: { type: "object", properties: {} } }],
+      history: [],
+      message: "who is Zaphod",
+      execute: async () => JSON.stringify({ passages: [] }),
+    });
+    expect(emptyRecovery.reply).toBe("I found nothing about that in the documents you can open.");
+    expect(emptyRecovery.rounds).toBe(3);
+    expect(emptyRecovery.inputTokens).toBe(410);
+    expect(emptyRecovery.outputTokens).toBe(635);
+    expect(mockChat.mock.calls[2]![0].tools).toBeUndefined();
+
+    mockChat.mockReset();
+    for (let i = 0; i < 5; i++) {
+      mockChat.mockResolvedValueOnce({ text: "", toolCalls: [{ id: `r${i}`, name: "search_document_text", arguments: { query: "Sam" } }], usage: { inputTokens: 50, outputTokens: 10 } });
+    }
+    mockChat.mockResolvedValueOnce({ text: "Sam is addressed as Chief Engineer in a note from Rita Okafor.", toolCalls: [], usage: { inputTokens: 80, outputTokens: 20 } });
+    const maxRoundsRecovery = await runAssistantTurn({
+      system: "rules",
+      tools: [{ name: "search_document_text", description: "search", parameters: { type: "object", properties: {} } }],
+      history: [],
+      message: "who is sam",
+      execute: async () => JSON.stringify({ passages: [{ title: "Pump note", text: LETTER }] }),
+    });
+    expect(maxRoundsRecovery.reply).toContain("Chief Engineer");
+    expect(maxRoundsRecovery.rounds).toBe(6);
+    expect(mockChat.mock.calls[5]![0].tools).toBeUndefined();
+  });
 });
 
 describe("rateLimitWaitMs", () => {
