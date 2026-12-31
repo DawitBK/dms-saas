@@ -17,7 +17,10 @@ import { enqueueWebsocketEvent } from '../outbox.js';
 import { writeAuditLog } from '../../../modules/audit/audit.service.js';
 import { AUDIT_EVENTS } from '../../../modules/audit/auditEvents.js';
 import { AI_CONSENT_FLAG, checkAiRequest, loadAiDocumentFacts, recordAiUsage, type AiFeature } from '../../../modules/ai/aiPolicy.service.js';
-import { isAiConfigured, llmComplete } from '../../../modules/ai/llmClient.js';
+import { isAiConfigured, llmChat } from '../../../modules/ai/llmClient.js';
+import {
+  METADATA_SYSTEM, METADATA_TEXT_LIMIT, metadataPrompt, readMetadata, readSummary, SUMMARY_SYSTEM, SUMMARY_TEXT_LIMIT, summaryPrompt,
+} from '../../../modules/ai/groundedText.js';
 import { withWorkerTenantContext } from '../../../shared/workerTenantContext.js';
 import { attachErrorLogger, reportJobFailure } from '../queues.js';
 import { fanOut } from '../../../modules/notifications/notifications.service.js';
@@ -30,23 +33,27 @@ export { AI_CONSENT_FLAG };
 
 const AI_QUEUE = 'AI_PROCESSING';
 
+/** Room for the answer. A model that thinks first spends part of it before writing: with 512 some answered nothing at all. */
+const ANSWER_TOKENS = 1024;
+
 async function summarizeDocument(documentId: string, extractedText: string, tenantId: string): Promise<void> {
   if (!isAiConfigured()) {
     logger.warn({ documentId }, 'no AI provider configured — skipping summarization');
     return;
   }
 
-  const text = extractedText.slice(0, 8000); // keep well within a small/cheap model's context
-  const { text: summaryRaw, model, usage } = await llmComplete(
-    `Summarize the following document in 3-5 concise sentences suitable for an executive summary. Focus on the main purpose, key decisions or findings, and any critical dates or parties involved. Do not add preamble or sign-off text.
+  const text = extractedText.slice(0, SUMMARY_TEXT_LIMIT); // keep well within a small/cheap model's context
+  const { text: answer, model, usage } = await llmChat({
+    system: SUMMARY_SYSTEM,
+    messages: [{ role: 'user', content: summaryPrompt(text) }],
+    maxTokens: ANSWER_TOKENS,
+  });
 
-Document text:
-${text}`,
-    512,
-  );
-
-  const summary = summaryRaw.trim();
-  if (!summary) return;
+  // Only sentences the document backs are stored (groundedText.ts). An empty answer is a failed job, not a finished one with nothing to show.
+  const result = readSummary(answer, text, { partOfDocument: extractedText.length > text.length, cutOff: (usage?.outputTokens ?? 0) >= ANSWER_TOKENS });
+  if (!result) throw new Error('The AI model returned an empty summary');
+  if (result.leftOut > 0) logger.warn({ documentId, model, leftOut: result.leftOut }, 'AI summary: sentences the document does not back were left out');
+  const summary = result.text;
 
   // documents has RLS with no unset-GUC escape valve — a bare write here would
   // silently touch 0 rows once the DB role is switched away from superuser.
@@ -58,6 +65,7 @@ ${text}`,
     actionDetails: {
       aiOperation: 'summarize',
       model,
+      sentencesLeftOut: result.leftOut,
       inputTokens: usage?.inputTokens,
       outputTokens: usage?.outputTokens,
     },
@@ -70,31 +78,16 @@ async function extractMetadata(documentId: string, extractedText: string, tenant
     return;
   }
 
-  const text = extractedText.slice(0, 6000);
-  const { text: raw, model, usage } = await llmComplete(
-    `Analyze the following document and extract metadata. Return ONLY a JSON object with these exact keys (use null for unknowns):
-{
-  "suggestedClassification": one of "PUBLIC" | "INTERNAL" | "CONFIDENTIAL" | "RESTRICTED",
-  "suggestedKeywords": array of up to 8 relevant keyword strings,
-  "suggestedDocumentDate": ISO date string YYYY-MM-DD or null,
-  "suggestedLanguage": ISO 639-1 code e.g. "en" or null,
-  "summary": one sentence description
-}
+  const text = extractedText.slice(0, METADATA_TEXT_LIMIT);
+  const { text: raw, model, usage } = await llmChat({
+    system: METADATA_SYSTEM,
+    messages: [{ role: 'user', content: metadataPrompt(text) }],
+    maxTokens: ANSWER_TOKENS,
+  });
 
-Document text:
-${text}`,
-    512,
-  );
-
-  let metadata: Record<string, unknown> = {};
-  try {
-    // Strip markdown code fences if present
-    const cleaned = raw.trim().replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/i, '').trim();
-    metadata = JSON.parse(cleaned);
-  } catch {
-    logger.warn({ documentId, raw }, 'AI metadata extraction returned non-JSON');
-    return;
-  }
+  // A detail the document doesn't give stays empty (groundedText.ts).
+  const metadata = readMetadata(raw, text);
+  if (!metadata) throw new Error('The AI model did not return the suggested details as JSON');
 
   await withWorkerTenantContext(tenantId, () => Document.update({ aiSuggestedMetadata: metadata } as any, { where: { id: documentId } }));
 

@@ -21,7 +21,7 @@
  *
  * Usage (from DMS/backend; mirror/production MUST use the launcher or this targets DEV):
  *   npx tsx scripts/delete-seed-data.ts                          dry run, defaults
- *   npx tsx scripts/delete-seed-data.ts --tenants=demo-org,fsfds --users=ellu@gmail.com
+ *   npx tsx scripts/delete-seed-data.ts --tenants=demo-org,fsfds --users=old.account@example.test
  *   npx tsx scripts/delete-seed-data.ts --execute
  *   node scripts/run-with-env.cjs mirror npx tsx scripts/delete-seed-data.ts --execute
  *

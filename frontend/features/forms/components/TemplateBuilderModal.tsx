@@ -306,6 +306,11 @@ export function TemplateBuilderModal({
       setSections((s) => [...s, ...newSections]);
       setFields((f) => [...f, ...newFields]);
       toast.success(`Added ${newFields.length} field${newFields.length === 1 ? '' : 's'} — review and adjust them below before saving.`);
+      const unsure = res.data.fields.filter((f) => f.needsCheck);
+      if (unsure.length > 0) {
+        const named = unsure.map((f) => f.label || 'one with no caption').slice(0, 5).join(', ');
+        toast(`Couldn't read ${unsure.length} of them with certainty (${named}${unsure.length > 5 ? ', …' : ''}). Compare them with the paper form.`, { icon: '⚠️', duration: 15000 });
+      }
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not read that file');
     } finally {
