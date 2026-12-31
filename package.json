@@ -22,7 +22,7 @@
     "e2e:report": "playwright show-report"
   },
   "overrides": {
-    "ws": "^8.23.1",
+    "ws": "^8.23.4",
     "unzipper": "^0.12.5"
   },
   "devDependencies": {
