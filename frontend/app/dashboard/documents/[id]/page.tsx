@@ -747,11 +747,11 @@ function AIInsightsCard({ docId }: { docId: string }) {
         {suggested && (
           <div className="mt-3 flex flex-wrap gap-2">
             {Object.entries(suggested).slice(0, 8).map(([k, v]) => {
-              const canApply = APPLICABLE_FIELDS.has(k) && v != null && v !== '';
+              const canApply = APPLICABLE_FIELDS.has(k) && v != null && v !== '' && !(Array.isArray(v) && v.length === 0);
               const applied = appliedFields.has(k);
               return (
                 <span key={k} className="flex items-center gap-1.5 rounded-full px-2 py-1 text-[11px]" style={{ background: 'var(--surface-raised)', color: 'var(--text-secondary)' }}>
-                  {k}: {Array.isArray(v) ? v.join(', ') : String(v)}
+                  {k}: {v == null || v === '' || (Array.isArray(v) && v.length === 0) ? 'not found in the document' : Array.isArray(v) ? v.join(', ') : String(v)}
                   {canApply && (
                     <button
                       onClick={() => applySuggestion.mutate({ field: k, value: v })}

@@ -48,9 +48,10 @@ import { AppError } from "../src/core/AppError.js";
 
 type Extract = typeof import("../src/modules/forms/formAiExtract.js").extractFormFieldsFromImage;
 let extract: Extract;
+let readFields: typeof import("../src/modules/forms/formAiExtract.js").readExtractedFields;
 
 beforeAll(async () => {
-  ({ extractFormFieldsFromImage: extract } = await import("../src/modules/forms/formAiExtract.js"));
+  ({ extractFormFieldsFromImage: extract, readExtractedFields: readFields } = await import("../src/modules/forms/formAiExtract.js"));
 });
 
 beforeEach(() => {
@@ -130,5 +131,42 @@ describe("extractFormFieldsFromImage — authorisation order", () => {
     await expect(extract(file(), user)).rejects.toMatchObject({ code: "ERR-FORM-EXTRACT-UNREADABLE" });
     expect(events).toContain("authorize:debit");
     expect(mockRecord.mock.calls.at(-1)![0]).toMatchObject({ outcome: "failed", feature: "form_extraction" });
+  });
+});
+
+describe("what is kept of the model's field list", () => {
+  const field = (label: string, over: Record<string, unknown> = {}) => ({ label, type: "text", required: false, layoutWidth: "full", ...over });
+  const SCAN = "LEAVE REQUEST\nFull Name ________  Department ________\nType of leave: [ ] Annual [ ] Sick\nStart date ________";
+
+  it("from scanned text: a caption that is not on the form is left out, a doubtful one is marked", () => {
+    const out = readFields({ fields: [field("Full Name"), field("Passport Number"), field("Name of supervisor"), field("Start date", { type: "date" })] }, SCAN);
+    expect(out.leftOut).toBe(1);
+    expect(out.fields.map((f) => [f.label, f.needsCheck])).toEqual([["Full Name", undefined], ["Name of supervisor", true], ["Start date", undefined]]);
+  });
+
+  it("choices the form does not print are left out, and the field is marked", () => {
+    const [f] = readFields({ fields: [field("Type of leave", { type: "radio", options: ["Annual", "Sick", "Maternity", "Annual"] })] }, SCAN).fields;
+    expect(f).toMatchObject({ options: ["Annual", "Sick"], needsCheck: true });
+    expect(readFields({ fields: [field("Full Name", { options: ["x"] })] }).fields[0]!.options).toBeUndefined();
+  });
+
+  it("from a picture: an unreadable caption stays empty and is marked, never filled in", () => {
+    const out = readFields({ fields: [field("", { unreadable: true }), field("  "), field("Address"), field("Tel", { unreadable: true })] });
+    expect(out.fields.map((f) => [f.label, f.needsCheck])).toEqual([["", true], ["", true], ["Address", undefined], ["Tel", true]]);
+  });
+
+  it("a section nobody listed is not referred to, and required needs a real yes", () => {
+    const out = readFields({ sections: [{ id: "a", label: "Leave" }, { id: "b", label: " " }, null], fields: [field("Full Name", { sectionId: "z", required: "maybe" }), null] });
+    expect(out.sections).toEqual([{ id: "a", label: "Leave" }]);
+    expect(out.fields).toEqual([{ label: "Full Name", type: "text", required: false, sectionId: undefined, layoutWidth: "full", options: undefined }]);
+  });
+
+  it("the scanned text the model saw is what its answer is compared with", async () => {
+    mockLlmExtract.mockRejectedValue(new AppError(502, "ERR-AI-PROVIDER", "no vision"));
+    const { ocrImage } = await import("../src/shared/ocr.js");
+    (ocrImage as jest.Mock).mockResolvedValue(SCAN);
+    const { llmChat } = await import("../src/modules/ai/llmClient.js");
+    (llmChat as jest.Mock).mockResolvedValue({ text: "", toolCalls: [{ id: "1", name: "submit_form_fields", arguments: { fields: [field("Full Name"), field("Bank Account")] } }] });
+    expect((await extract(file(), user)).fields.map((f) => f.label)).toEqual(["Full Name"]);
   });
 });

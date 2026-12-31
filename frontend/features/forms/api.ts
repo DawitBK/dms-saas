@@ -140,6 +140,8 @@ export type ExtractedFormField = {
   sectionId?: string;
   layoutWidth?: 'full' | 'half' | 'third' | 'quarter';
   options?: string[];
+  /** The caption or a choice couldn't be read with certainty (it can be empty): compare it with the paper form. */
+  needsCheck?: boolean;
 };
 
 /** AI-assisted authoring: upload a photo or PDF of what the form should look
