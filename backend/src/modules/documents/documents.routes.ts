@@ -131,6 +131,7 @@ documentRoutes.get(
     if (req.query.ocrStatus) filters.ocrStatus = String(req.query.ocrStatus);
     if (req.query.checkedOut === 'true') filters.checkedOut = true;
     if (req.query.retentionRelevant === 'true') filters.retentionRelevant = true;
+    if (req.query.isOnLegalHold === 'true') filters.isOnLegalHold = true;
     // Opt back in to the letter signature artifacts the library hides by
     // default (see the exclusion in listDocuments) — for records/audit views
     // that genuinely want every filed object, not the reading library.

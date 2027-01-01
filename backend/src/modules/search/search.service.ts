@@ -185,7 +185,7 @@ async function searchDocumentsDb(user: CurrentUser, query: string, filters?: Sea
     };
   });
   const allowed = await Promise.all(candidateHits.map((hit) => isUserAllowedToReadDocument(user, hit)));
-  const hits = candidateHits.filter((_, i) => allowed[i]);
+  const hits = exactFirst(candidateHits.filter((_, i) => allowed[i]), query);
 
   return { hits, totalHits: hits.length, source: "database" as const };
 }
@@ -202,6 +202,20 @@ function buildFacetDistribution(hits: Array<Record<string, unknown>>, fields: st
     dist[field] = counts;
   }
   return dist;
+}
+
+/** A document number, whole or in part: no spaces, with a dash and a digit (PROC-PO-20261211-0001). */
+export function looksLikeDocumentNumber(query: string): boolean {
+  const q = query.trim();
+  return q.length >= 5 && !/\s/.test(q) && /-/.test(q) && /\d/.test(q);
+}
+
+/** The document whose number (or title) is exactly what was typed comes first. The rest keep their order. */
+export function exactFirst<T extends { documentName?: string | null; title?: string | null }>(hits: T[], query: string): T[] {
+  const wanted = query.trim().toLowerCase();
+  if (!wanted) return hits;
+  const rank = (h: T) => (h.documentName?.trim().toLowerCase() === wanted ? 0 : h.title?.trim().toLowerCase() === wanted ? 1 : 2);
+  return [...hits].sort((a, b) => rank(a) - rank(b));
 }
 
 export async function searchDocuments(user: CurrentUser, query: string, filters?: SearchFilters) {
@@ -247,15 +261,20 @@ export async function searchDocuments(user: CurrentUser, query: string, filters?
         ? ['departmentId', 'documentTypeCode', 'status', 'securityClassification', 'retentionClass']
         : undefined;
 
-      const result = await meili.index(indexName).search(query, {
+      const index = meili.index(indexName);
+      const options = {
         filter: filterList.length ? filterList.join(" AND ") : undefined,
         limit: 50,
         facets: facetDistList,
-      } as any);
+      } as any;
+      // Meilisearch splits a document number at its dashes and then accepts documents that share only some of the parts, so one number brought
+      // up twenty. Quoted, the parts must stand together. A number typed in part may find nothing that way, and is then searched as before.
+      let result = looksLikeDocumentNumber(query) ? await index.search(`"${query.trim().replace(/"/g, "")}"`, options) : null;
+      if (!result?.hits.length) result = await index.search(query, options);
 
       const candidateHits = result.hits as any[];
       const allowed = await Promise.all(candidateHits.map((hit) => isUserAllowedToReadDocument(user, hit)));
-      const filteredHits = candidateHits.filter((_, i) => allowed[i]);
+      const filteredHits = exactFirst(candidateHits.filter((_, i) => allowed[i]), query);
 
       return {
         hits: filteredHits,

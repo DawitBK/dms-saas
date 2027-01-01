@@ -77,6 +77,8 @@ export interface LlmChatResult {
   toolCalls: LlmToolCall[];
   model?: string;
   usage?: { inputTokens?: number; outputTokens?: number; raw?: unknown };
+  /** Why the model stopped, in the provider's own word: "length" (OpenAI-style) or "max_tokens" (Anthropic) means it ran out of room. */
+  finishReason?: string;
 }
 
 type ProviderName = 'groq' | 'openai' | 'anthropic' | 'custom';
@@ -230,13 +232,15 @@ function toOpenAiMessages(system: string | undefined, messages: LlmChatMessage[]
 
 async function openAiCompatibleChat(
   cfg: ProviderConfig,
-  opts: { system?: string; messages: LlmChatMessage[]; tools?: LlmToolDef[]; maxTokens?: number; forceTool?: string; useVisionModel?: boolean },
+  opts: { system?: string; messages: LlmChatMessage[]; tools?: LlmToolDef[]; maxTokens?: number; forceTool?: string; useVisionModel?: boolean; lowEffort?: boolean },
 ): Promise<LlmChatResult> {
   const body: Record<string, unknown> = {
     model: opts.useVisionModel ? cfg.visionModel : cfg.model,
     messages: toOpenAiMessages(opts.system, opts.messages),
     max_tokens: opts.maxTokens ?? 1024,
   };
+  // gpt-oss thinks before it writes, inside the same token budget. Only models known to take this setting are sent it.
+  if (opts.lowEffort && /gpt-oss/i.test(String(body.model))) body.reasoning_effort = 'low';
   if (opts.tools?.length) {
     body.tools = opts.tools.map((t) => ({
       type: 'function',
@@ -308,6 +312,7 @@ async function openAiCompatibleChat(
     text: msg.content ?? '',
     toolCalls,
     model: json.model,
+    finishReason: json.choices?.[0]?.finish_reason ?? undefined,
     usage: { inputTokens: json.usage?.prompt_tokens, outputTokens: json.usage?.completion_tokens, raw: json.usage },
   };
 }
@@ -348,7 +353,7 @@ function toAnthropicMessages(messages: LlmChatMessage[]): Anthropic.MessageParam
 
 async function anthropicChat(
   cfg: ProviderConfig,
-  opts: { system?: string; messages: LlmChatMessage[]; tools?: LlmToolDef[]; maxTokens?: number; forceTool?: string; useVisionModel?: boolean },
+  opts: { system?: string; messages: LlmChatMessage[]; tools?: LlmToolDef[]; maxTokens?: number; forceTool?: string; useVisionModel?: boolean; lowEffort?: boolean },
 ): Promise<LlmChatResult> {
   const client = new Anthropic({ apiKey: cfg.apiKey });
   const tools: Anthropic.Tool[] | undefined = opts.tools?.map((t) => ({
@@ -381,6 +386,7 @@ async function anthropicChat(
     text,
     toolCalls,
     model: response.model,
+    finishReason: response.stop_reason ?? undefined,
     usage: { inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens, raw: response.usage },
   };
 }
@@ -406,6 +412,8 @@ export async function llmChat(opts: {
   /** Uses whichever provider is active's VISION model override instead of
    *  its plain chat model — see the ProviderConfig.visionModel comment. */
   useVisionModel?: boolean;
+  /** Asks a reasoning model to think briefly, so that a small token budget is spent on the answer. Ignored by models without the setting. */
+  lowEffort?: boolean;
 }): Promise<LlmChatResult> {
   const cfg = requireProvider();
   return cfg.provider === 'anthropic' ? anthropicChat(cfg, opts) : openAiCompatibleChat(cfg, opts);

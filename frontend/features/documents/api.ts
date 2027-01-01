@@ -4,7 +4,7 @@ import type { DocumentSummary, CreateDocumentInput, DocumentDetail, CreateDocume
 export function listDocuments(
   skip = 0,
   take = 50,
-  filters?: { folderId?: string; status?: string; q?: string; departmentId?: string; documentTypeId?: string; ownerId?: string; checkedOut?: boolean; ocrStatus?: string; retentionRelevant?: boolean; dateFrom?: string; dateTo?: string; sortBy?: "updatedAt" | "createdAt" | "title"; sortDir?: "ASC" | "DESC"; cursor?: string }
+  filters?: { folderId?: string; status?: string; q?: string; departmentId?: string; documentTypeId?: string; ownerId?: string; checkedOut?: boolean; ocrStatus?: string; retentionRelevant?: boolean; isOnLegalHold?: boolean; dateFrom?: string; dateTo?: string; sortBy?: "updatedAt" | "createdAt" | "title"; sortDir?: "ASC" | "DESC"; cursor?: string }
 ) {
   // `cursor`, when passed, takes over pagination entirely — the backend
   // ignores `skip` in that case (see documents.service.ts's listDocuments),
@@ -21,6 +21,7 @@ export function listDocuments(
   if (filters?.ocrStatus) params.set("ocrStatus", filters.ocrStatus);
   if (filters?.checkedOut) params.set("checkedOut", "true");
   if (filters?.retentionRelevant) params.set("retentionRelevant", "true");
+  if (filters?.isOnLegalHold) params.set("isOnLegalHold", "true");
   if (filters?.dateFrom) params.set("dateFrom", filters.dateFrom);
   if (filters?.dateTo) params.set("dateTo", filters.dateTo);
   if (filters?.sortBy) params.set("sortBy", filters.sortBy);

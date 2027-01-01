@@ -66,6 +66,9 @@ export function SystemHealthPanel() {
   // to see the outbox backlog growing without querying the DB directly.
   const outboxPending = data?.outboxPending != null ? Number(data.outboxPending) : null;
 
+  // The processor can be UP while every mail it sends is refused, for example with no mail server set up. Absent on an older API.
+  const mailUndelivered = data?.mailUndelivered != null ? Number(data.mailUndelivered) : null;
+
   return (
     <div className="space-y-3">
       {services.map((svc) => (
@@ -109,6 +112,23 @@ export function SystemHealthPanel() {
             }`}
           >
             {outboxPending} pending
+          </span>
+        </div>
+      )}
+      {mailUndelivered !== null && (
+        <div className="flex items-center justify-between gap-3 p-3 bg-surface-hover rounded-xl border border-border-subtle">
+          <div>
+            <span className="text-sm font-semibold text-text-primary">Undelivered mail</span>
+            {mailUndelivered > 0 && (
+              <p className="text-xs text-text-muted">These failed every attempt. Check the mail server settings, then retry them under Outbox.</p>
+            )}
+          </div>
+          <span
+            className={`shrink-0 text-xs font-bold px-2.5 py-1 rounded-full ${
+              mailUndelivered === 0 ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
+            }`}
+          >
+            {mailUndelivered} failed
           </span>
         </div>
       )}
