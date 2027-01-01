@@ -2,7 +2,6 @@
 
 import { useState } from 'react';
 import toast from 'react-hot-toast';
-import { useDocuments } from '../documents/hooks';
 import { listDocuments } from '../documents/api';
 import { apiClient } from '../../shared/lib/apiClient';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -74,21 +73,29 @@ function ArchiveButton({ docId, status }: { docId: string; status: string }) {
 const RECORDS_PAGE_SIZE = 15;
 
 export function RecordsLifecyclePanel() {
-  // The stat cards are aggregate summaries over the tenant's documents; they
-  // stay on the shared top-50 feed (approximate, as before — not a growing list
-  // display). The table below is what gets real server-side pagination.
-  const { data: documents, isError, error: documentsErrorObj, refetch: refetchDocuments } = useDocuments();
+  // Counted by the server over every document this person may see, like the lists the cards open. They used to be counted from the 50 newest
+  // documents on this page, so they disagreed with the dashboard as soon as there were more.
+  const { data: counts, isError, error: documentsErrorObj, refetch: refetchDocuments } = useQuery({
+    queryKey: ['records-lifecycle', 'counts'],
+    queryFn: async () => {
+      const count = (filters: Parameters<typeof listDocuments>[2]) => listDocuments(0, 1, filters).then((r) => r.total);
+      const [active, archived, disposalPending, onHold, lowOcr] = await Promise.all([
+        count({ status: 'ACTIVE' }),
+        count({ status: 'ARCHIVED' }),
+        count({ status: 'DISPOSAL_PENDING' }),
+        count({ isOnLegalHold: true }),
+        count({ ocrStatus: 'LOW_CONFIDENCE' }),
+      ]);
+      return { active, archived, disposalPending, onHold, lowOcr };
+    },
+    staleTime: 30_000,
+  });
   const [activeTab, setActiveTab] = useState<'lifecycle' | 'retention' | 'ocr'>(
     'lifecycle',
   );
   const [page, setPage] = useState(1);
 
-  const byStatus = (s: string) =>
-    documents?.filter((d: any) => d.status === s)?.length ?? 0;
-  const onHold = documents?.filter((d: any) => d.isOnLegalHold)?.length ?? 0;
-  const lowOcr =
-    documents?.filter((d: any) => d.ocrStatus === 'LOW_CONFIDENCE')?.length ??
-    0;
+  const shown = (n: number | undefined) => (isError ? 'Error' : (n ?? '…'));
   const loadError = isError;
 
   const changeTab = (key: 'lifecycle' | 'retention' | 'ocr') => {
@@ -142,31 +149,31 @@ export function RecordsLifecyclePanel() {
         {[
           {
             label: 'Active',
-            value: loadError ? 'Error' : byStatus('ACTIVE'),
+            value: shown(counts?.active),
             color: 'text-green-700 bg-green-50 border-green-200',
             href: '/dashboard/documents?status=ACTIVE',
           },
           {
             label: 'Archived',
-            value: loadError ? 'Error' : byStatus('ARCHIVED'),
+            value: shown(counts?.archived),
             color: 'text-blue-700 bg-blue-50 border-blue-200',
             href: '/dashboard/documents?status=ARCHIVED',
           },
           {
             label: 'Disposal Pending',
-            value: loadError ? 'Error' : byStatus('DISPOSAL_PENDING'),
+            value: shown(counts?.disposalPending),
             color: 'text-orange-700 bg-orange-50 border-orange-200',
             href: '/dashboard/documents?status=DISPOSAL_PENDING',
           },
           {
             label: 'Legal Hold',
-            value: loadError ? 'Error' : onHold,
+            value: shown(counts?.onHold),
             color: 'text-red-700 bg-red-50 border-red-200',
             href: '/operations?panel=legalHold',
           },
           {
             label: 'OCR Low Confidence',
-            value: loadError ? 'Error' : lowOcr,
+            value: shown(counts?.lowOcr),
             color: 'text-purple-700 bg-purple-50 border-purple-200',
             href: '/operations?panel=ocr',
           },

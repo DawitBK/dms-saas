@@ -89,7 +89,7 @@ async function probeHealth(): Promise<HealthSnapshot> {
     }
   };
 
-  const [db, redis, minio, meilisearch, outbox, workers, antivirus, vaultOwner] = await Promise.all([
+  const [db, redis, minio, meilisearch, outbox, workers, antivirus, vaultOwner, mailUndelivered] = await Promise.all([
     withTimeout("db", async () => {
       await sequelize.query("SELECT 1");
       return "ok";
@@ -168,6 +168,11 @@ async function probeHealth(): Promise<HealthSnapshot> {
       if (!row) return "absent"; // a schema older than the vault migration
       return row.owned_by_app && !row.app_is_super ? "owned-by-app-role" : "ok";
     }).catch(() => "unknown"),
+
+    // Mails that failed every attempt and wait for somebody: the processor is "ok" while none of its mail arrives.
+    withTimeout("mail", async () =>
+      String(await OutboxEvent.count({ where: { channel: "EMAIL", status: "DEAD_LETTER" } })),
+    ).catch(() => null),
   ]);
 
   const health: HealthSnapshot = { db, redis, minio, meilisearch };
@@ -177,6 +182,8 @@ async function probeHealth(): Promise<HealthSnapshot> {
     health.outbox = "ok";
     health.outboxPending = outbox;
   }
+
+  if (mailUndelivered !== null) health.mailUndelivered = mailUndelivered;
 
   health.workers = workers.ok ? "ok" : "error";
   if (!workers.ok && workers.reason) {

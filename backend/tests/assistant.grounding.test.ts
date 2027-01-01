@@ -33,7 +33,7 @@ jest.mock("../src/modules/feature-flags/featureFlags.service.js", () => ({ isEna
 jest.mock("../src/modules/documents/documents.service.js", () => ({ filterDocsByDetailAcl: jest.fn() }));
 
 import { answerFromDocuments, buildPrompt, NOT_FOUND } from "../src/modules/rag/answer.js";
-import { chatSystemPrompt, chatToolPassages, CHAT_PASSAGES_NOTE, GROUNDING_RULES, passageBlock } from "../src/modules/rag/assistantRules.js";
+import { chatSystemPrompt, chatToolPassages, CHAT_PASSAGES_NOTE, GROUNDING_RULES, passageBlock, WITHHELD_NOTE } from "../src/modules/rag/assistantRules.js";
 
 // Two made-up people and a letter from one to the other about a third. The file was stored by a third person.
 const LETTER = {
@@ -154,6 +154,25 @@ describe("the assistant, a follow-up question and a letter written to one person
     app.use(aiRoutes);
     return request(app).post("/chat");
   }
+
+  it("says that documents were kept away by the AI policy, whatever the model writes, and tells the model not to call it nothing", async () => {
+    mockRetrieve.mockResolvedValueOnce({ passages: [], meaningUsed: false, withheldByAiPolicy: 2 });
+    mockChat
+      .mockResolvedValueOnce({ text: "", toolCalls: [{ id: "1", name: "search_document_text", arguments: { query: "monthly fee" } }] })
+      .mockResolvedValueOnce({ text: "I found nothing about the fee.", toolCalls: [] });
+    const res = await chat("what is the monthly fee", []);
+    expect(res.body.withheldByAiPolicy).toBe(2);
+    const toolMessage = mockChat.mock.calls.at(-1)![0].messages.find((m: { role: string }) => m.role === "tool");
+    expect(toolMessage.content).toContain(WITHHELD_NOTE);
+  });
+
+  it("reports no withheld documents when there were none", async () => {
+    mockRetrieve.mockResolvedValueOnce({ passages: [LETTER], meaningUsed: false, withheldByAiPolicy: 0 });
+    mockChat
+      .mockResolvedValueOnce({ text: "", toolCalls: [{ id: "1", name: "search_document_text", arguments: { query: "Sam" } }] })
+      .mockResolvedValueOnce({ text: "Sam is addressed in the letter.", toolCalls: [] });
+    expect((await chat("who is sam", [])).body.withheldByAiPolicy).toBe(0);
+  });
 
   it("hands the model the follow-up's passage with the letter's title and the storing person, the earlier answer untouched, and the rules in the system prompt", async () => {
     mockRetrieve.mockResolvedValueOnce({ passages: [LETTER], meaningUsed: false, withheldByAiPolicy: 0 });

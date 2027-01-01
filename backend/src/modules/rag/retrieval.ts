@@ -44,14 +44,35 @@ const RRF_K = 60;
 /** A match by meaning counts for more than a match by shared words, which common words produce easily. Measured with rag:eval. */
 const WEIGHT = { words: 1, meaning: 2 } as const;
 
-/** Any of the words may match (a question is not a list of required words); passages with more of them rank higher. */
-async function byWords(tenantId: string, query: string): Promise<Ranked[]> {
-  return sequelize.query<Ranked>(
+/** What the person put in double quotes, straight or curly: "60 days notice". */
+export function quotedPhrases(query: string): string[] {
+  return [...query.matchAll(/["“”]([^"“”]{3,})["“”]/g)].map((m) => m[1]!.trim()).filter((p) => /\s/.test(p)).slice(0, 5);
+}
+
+/** Which of these passages hold every quoted phrase, word for word (capitals and punctuation do not count). */
+async function holdingPhrases(tenantId: string, ids: string[], phrases: string[]): Promise<Set<string>> {
+  const rows = await sequelize.query<{ id: string }>(
+    `SELECT id FROM document_chunks WHERE tenant_id = :tenantId AND id IN (:ids)
+       ${phrases.map((_, i) => `AND to_tsvector('simple', content) @@ phraseto_tsquery('simple', :phrase${i})`).join(' ')}`,
+    { replacements: { tenantId, ids, ...Object.fromEntries(phrases.map((p, i) => [`phrase${i}`, p])) }, type: QueryTypes.SELECT },
+  );
+  return new Set(rows.map((r) => r.id));
+}
+
+/**
+ * Any of the words may match (a question is not a list of required words); passages with more of them rank higher. `weak` marks a passage
+ * that shares only one word with a question of three or more: see where retrievePassages uses it.
+ */
+async function byWords(tenantId: string, query: string): Promise<Array<Ranked & { weak: boolean }>> {
+  return sequelize.query<Ranked & { weak: boolean }>(
     `WITH q AS (
-       SELECT CAST(NULLIF(replace(CAST(plainto_tsquery('english', :query) AS text), '&', '|'), '') AS tsquery) AS en,
+       SELECT COALESCE(NULLIF(tsvector_to_array(to_tsvector('english', :query)), '{}'), tsvector_to_array(to_tsvector('simple', :query))) AS lexemes,
+              CAST(NULLIF(replace(CAST(plainto_tsquery('english', :query) AS text), '&', '|'), '') AS tsquery) AS en,
               CAST(NULLIF(replace(CAST(plainto_tsquery('simple',  :query) AS text), '&', '|'), '') AS tsquery) AS raw
      )
-     SELECT c.id, c.document_id AS "documentId"
+     SELECT c.id, c.document_id AS "documentId",
+            (cardinality(q.lexemes) >= 3
+             AND (SELECT count(*) FROM unnest(q.lexemes) AS l(word) WHERE l.word = ANY (tsvector_to_array(c.tsv))) < 2) AS weak
      ${SEARCHABLE.replace('FROM document_chunks c', 'FROM q, document_chunks c')}
        AND (c.tsv @@ COALESCE(q.en, q.raw))
      ORDER BY ts_rank_cd(c.tsv, COALESCE(q.en, q.raw), 1) DESC, c.id
@@ -103,7 +124,8 @@ export async function retrievePassages(
   if (!q) return empty;
 
   const lists: Array<{ name: 'words' | 'meaning'; hits: Ranked[] }> = [];
-  if (mode !== 'meaning') lists.push({ name: 'words', hits: await byWords(tenantId, q) });
+  const words = mode === 'meaning' ? [] : await byWords(tenantId, q);
+  if (mode !== 'meaning') lists.push({ name: 'words', hits: words });
   let meaningUsed = false;
   const model = embeddingsModel();
   if (mode !== 'words' && model) {
@@ -115,7 +137,19 @@ export async function retrievePassages(
     }
   }
 
-  const ranked = fuse(lists);
+  let ranked = fuse(lists);
+  if (meaningUsed) {
+    // One shared word, and the meaning is not close either: "maternity leave allowance" is not about every invoice with an allowance on it.
+    // Without search by meaning such a passage stays, because a reworded question often shares only one word with its answer (rag:eval).
+    const weak = new Set(words.filter((w) => w.weak).map((w) => w.id));
+    ranked = ranked.filter((r) => r.matched.includes('meaning') || !weak.has(r.id));
+  }
+  const phrases = quotedPhrases(q);
+  if (phrases.length && ranked.length) {
+    // Quotes ask for these exact words. When some passages hold them, only those are shown; when none do, the near matches still are.
+    const exact = await holdingPhrases(tenantId, ranked.map((r) => r.id), phrases);
+    if (exact.size) ranked = ranked.filter((r) => exact.has(r.id));
+  }
   const policy = forAi ? await getAiPolicy(tenantId) : null;
   const verdicts = new Map<string, boolean>();
   const facts = new Map<string, { title: string; documentName: string; ownerId: string | null }>();

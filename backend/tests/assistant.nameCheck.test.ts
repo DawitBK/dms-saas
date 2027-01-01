@@ -2,6 +2,8 @@
 // wait-once-then-say-so behaviour on a rate-limit answer. Every person here is made up.
 
 import { nameCandidates, squash, verifyNames } from "../src/modules/rag/nameCheck.js";
+import { AppError } from "../src/core/AppError.js";
+import { NO_CHAT_ANSWER } from "../src/modules/rag/answer.js";
 import { NOT_FOUND_CONFIRM } from "../src/modules/rag/assistantRules.js";
 
 const mockChat = jest.fn();
@@ -158,6 +160,24 @@ describe("runAssistantTurn", () => {
     expect(maxRoundsRecovery.reply).toContain("Chief Engineer");
     expect(maxRoundsRecovery.rounds).toBe(6);
     expect(mockChat.mock.calls[5]![0].tools).toBeUndefined();
+  });
+});
+
+describe("runAssistantTurn, when the last plain-text pass is refused", () => {
+  const ask = () => runAssistantTurn({ system: "rules", tools: [], history: [], message: "who is sam", execute: async () => "{}" });
+  beforeEach(() => mockChat.mockReset());
+
+  it("shows the plain no-answer line, not the provider's error", async () => {
+    mockChat
+      .mockResolvedValueOnce({ text: "", toolCalls: [] })
+      .mockRejectedValueOnce(new AppError(502, "ERR-AI-PROVIDER", "groq API error (400): Tool choice is none, but model called a tool"));
+    expect((await ask()).reply).toBe(NO_CHAT_ANSWER);
+    expect(mockChat.mock.calls[1]![0].lowEffort).toBe(true);
+  });
+
+  it("still says so when the provider is busy", async () => {
+    mockChat.mockResolvedValueOnce({ text: "", toolCalls: [] }).mockRejectedValueOnce(new AppError(429, "ERR-AI-BUSY", "busy"));
+    await expect(ask()).rejects.toMatchObject({ code: "ERR-AI-BUSY" });
   });
 });
 

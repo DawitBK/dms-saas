@@ -838,6 +838,8 @@ export type ListDocumentsFilters = {
   // filter (`status === 'DISPOSAL_PENDING' || d.retentionClass`) exactly, so it
   // can be paged server-side.
   retentionRelevant?: boolean;
+  /** Only documents under an active legal hold. */
+  isOnLegalHold?: boolean;
   /** Include the internal artifacts that back a letter's signature.
    *
    *  Off by default. See the exclusion in listDocuments — these are real,
@@ -1133,6 +1135,7 @@ export async function listDocuments(
     const statuses = filters.ocrStatus.split(',').map((s) => s.trim()).filter(Boolean);
     where.ocrStatus = statuses.length > 1 ? { [Op.in]: statuses } : statuses[0];
   }
+  if (filters.isOnLegalHold) andConditions.push({ isOnLegalHold: true });
   if (filters.retentionRelevant) {
     // Faithful server-side equivalent of the Records console's client filter
     // `status === 'DISPOSAL_PENDING' || d.retentionClass` (truthy).

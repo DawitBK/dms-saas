@@ -32,6 +32,11 @@ export const CHAT_PASSAGES_NOTE =
   'addedBy is not necessarily the writer or the person the text is addressed to: read the greeting and the signature in the text itself. ' +
   'Name the document title for anything you take from a passage, and use names only as written here.';
 
+/** Sent with the passages when the tenant's AI Controls kept some matching documents out. */
+export const WITHHELD_NOTE =
+  'Some documents that match, and that this person can open, were kept away from you by the AI policy. Never say that the documents hold nothing on this: ' +
+  'say that you found nothing in the documents the AI policy lets you read.';
+
 /** The system prompt of the compliance and document assistant (POST /ai/chat). */
 export function chatSystemPrompt(tenantId: string): string {
   return `You are DMS Compliance Assistant — an AI that helps administrators understand \

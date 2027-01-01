@@ -16,7 +16,7 @@ import { restrictAuditToVisibleActors } from '../../shared/platformAdmin.js';
 import { Router } from 'express';
 import { retrievePassages } from '../rag/retrieval.js';
 import { NO_CHAT_ANSWER } from '../rag/answer.js';
-import { CHAT_PASSAGES_NOTE, CHAT_PASSAGE_LIMIT, chatSystemPrompt, chatToolPassages } from '../rag/assistantRules.js';
+import { CHAT_PASSAGES_NOTE, CHAT_PASSAGE_LIMIT, WITHHELD_NOTE, chatSystemPrompt, chatToolPassages } from '../rag/assistantRules.js';
 import { runAssistantTurn } from '../rag/assistantChat.js';
 import { logger } from '../../core/logger.js';
 import { asyncHandler } from '../../shared/asyncHandler.js';
@@ -148,6 +148,8 @@ async function executeTool(
   toolName: string,
   input: Record<string, unknown>,
   user: AuthenticatedUser,
+  /** Told how many documents this person may open were kept away from the model, so that the screen can say so whatever the model writes. */
+  onWithheld: (documents: number) => void = () => undefined,
 ): Promise<string> {
   const tenantId = user.tenantId;
   const policy = await getAiPolicy(tenantId);
@@ -177,6 +179,7 @@ async function executeTool(
     const readable = await filterDocsByDetailAcl(user, docs as Array<{ id: string }>);
     const visible = (readable as PolicyFacts[]).filter((d) => aiMayHandleDocument(policy, d));
     const withheld = readable.length - visible.length;
+    onWithheld(withheld);
     return JSON.stringify({
       count: visible.length,
       documents: visible,
@@ -204,6 +207,7 @@ async function executeTool(
       }
       const facts = await Document.findOne({ where: { id: input.documentId as string, tenantId }, attributes: ['id', 'securityClassification', 'documentTypeId', 'departmentId'], raw: true });
       if (facts && !aiMayHandleDocument(policy, facts as PolicyFacts)) {
+        onWithheld(1);
         return JSON.stringify({ error: 'AI Controls keep that document away from AI' });
       }
       where.documentId = input.documentId;
@@ -228,10 +232,11 @@ async function executeTool(
   if (toolName === 'search_document_text') {
     // Permissions and AI Controls are applied inside retrievePassages.
     const found = await retrievePassages(user, String(input.query ?? '').slice(0, 1000), { forAi: true, limit: CHAT_PASSAGE_LIMIT });
+    onWithheld(found.withheldByAiPolicy);
     return JSON.stringify({
       note: CHAT_PASSAGES_NOTE,
       passages: chatToolPassages(found.passages),
-      ...(found.withheldByAiPolicy > 0 ? { withheldByAiPolicy: found.withheldByAiPolicy } : {}),
+      ...(found.withheldByAiPolicy > 0 ? { withheldByAiPolicy: found.withheldByAiPolicy, withheldNote: WITHHELD_NOTE } : {}),
     });
   }
 
@@ -243,7 +248,10 @@ async function executeTool(
     if (!doc) return JSON.stringify({ error: 'Document not found' });
     const [visible] = await filterDocsByDetailAcl(user, [doc as { id: string }]);
     if (!visible) return JSON.stringify({ error: 'Document not found' });
-    if (!aiMayHandleDocument(policy, doc as PolicyFacts)) return JSON.stringify({ error: 'AI Controls keep that document away from AI' });
+    if (!aiMayHandleDocument(policy, doc as PolicyFacts)) {
+      onWithheld(1);
+      return JSON.stringify({ error: 'AI Controls keep that document away from AI' });
+    }
     return JSON.stringify(doc);
   }
 
@@ -270,12 +278,15 @@ aiRoutes.post(
     const SYSTEM = chatSystemPrompt(tenantId);
 
     // The model may use tools until it answers (runAssistantTurn), and every full name in its answer is checked against what it was given.
+    let withheldByAiPolicy = 0;
     const turn = await runAssistantTurn({
       system: SYSTEM,
       tools: CHAT_TOOLS,
       history,
       message,
-      execute: (name, args) => executeTool(name, args, req.user!),
+      execute: (name, args) => executeTool(name, args, req.user!, (n) => {
+        withheldByAiPolicy = Math.max(withheldByAiPolicy, n);
+      }),
     });
     const { result, reply, rounds: iterations, inputTokens, outputTokens } = turn;
 
@@ -287,11 +298,11 @@ aiRoutes.post(
     if (reply === NO_CHAT_ANSWER) {
       // Which of the two it was (the round limit, or a model that said nothing) is only visible here.
       logger.warn(
-        { rounds: iterations, pendingToolCalls: result.toolCalls.length, outputTokens: outputTokens ?? null },
+        { rounds: iterations, pendingToolCalls: result.toolCalls.length, finishReason: result.finishReason ?? null, outputTokens: outputTokens ?? null },
         'ai chat: the model returned no text',
       );
     }
-    res.json({ response: reply, model: result.model, usage: { ...result.usage, inputTokens, outputTokens } });
+    res.json({ response: reply, model: result.model, withheldByAiPolicy, usage: { ...result.usage, inputTokens, outputTokens } });
   }),
 );
 

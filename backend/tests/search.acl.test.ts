@@ -39,6 +39,36 @@ beforeEach(() => {
   jest.clearAllMocks();
 });
 
+describe('search — a document number', () => {
+  const allowAll = () => mockResolveACL.mockResolvedValue({ allowed: true, principalType: 'user', effect: 'ALLOW' });
+
+  it('is searched as one whole, so documents that share only parts of it stay out', async () => {
+    allowAll();
+    mockSearch.mockResolvedValue({ hits: [hit('a', { documentName: 'PROC-PO-20261211-0001' })] });
+    const result = await searchDocuments(employee, 'PROC-PO-20261211-0001');
+    expect(mockSearch).toHaveBeenCalledTimes(1);
+    expect(mockSearch.mock.calls[0]![0]).toBe('"PROC-PO-20261211-0001"');
+    expect(result.totalHits).toBe(1);
+  });
+
+  it('typed in part is searched the usual way when the whole finds nothing', async () => {
+    allowAll();
+    mockSearch.mockResolvedValueOnce({ hits: [] }).mockResolvedValueOnce({ hits: [hit('a')] });
+    const result = await searchDocuments(employee, 'PROC-PO-2026');
+    expect(mockSearch.mock.calls.map((c) => c[0])).toEqual(['"PROC-PO-2026"', 'PROC-PO-2026']);
+    expect(result.totalHits).toBe(1);
+  });
+
+  it('puts the exact number first, and ordinary words are not touched', async () => {
+    allowAll();
+    mockSearch.mockResolvedValue({ hits: [hit('x', { documentName: 'PROC-PO-20261211-0001-A' }), hit('y', { documentName: 'proc-po-20261211-0001' })] });
+    expect((await searchDocuments(employee, 'PROC-PO-20261211-0001')).hits.map((h: { id: string }) => h.id)).toEqual(['y', 'x']);
+    mockSearch.mockClear();
+    await searchDocuments(employee, 'vendor agreement');
+    expect(mockSearch.mock.calls.map((c) => c[0])).toEqual(['vendor agreement']);
+  });
+});
+
 describe('search — ACL filtering of hits', () => {
   it('drops hits the caller cannot read (Meilisearch path)', async () => {
     mockSearch.mockResolvedValue({ hits: [hit('a'), hit('b')] });

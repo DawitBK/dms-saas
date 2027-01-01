@@ -6,6 +6,7 @@
  * the last few messages and each one is shortened (the passages are cut in retrieval and assistantRules.ts).
  */
 import { llmChat, type LlmChatMessage, type LlmChatResult, type LlmToolDef } from '../ai/llmClient.js';
+import { AppError } from '../../core/AppError.js';
 import { chatReplyText, normaliseCitations } from './answer.js';
 import { verifyNames } from './nameCheck.js';
 
@@ -66,19 +67,26 @@ export async function runAssistantTurn(opts: {
   // force one final plain-text pass without tool definitions so the user gets an answer or honest not-found instead of blank.
   if (result.toolCalls.length > 0 || !normaliseCitations(result.text ?? '').trim()) {
     rounds++;
-    result = await llmChat({
-      system: opts.system,
-      messages: [
-        ...messages,
-        {
-          role: 'user',
-          content: 'Write your final answer in plain text now using only the tool results already gathered above. If they say nothing about what was asked, say so clearly.',
-        },
-      ],
-      maxTokens: CHAT_SYNTHESIS_TOKENS,
-    });
-    inputTokens = add(inputTokens, result.usage?.inputTokens);
-    outputTokens = add(outputTokens, result.usage?.outputTokens);
+    try {
+      result = await llmChat({
+        system: opts.system,
+        messages: [
+          ...messages,
+          {
+            role: 'user',
+            content: 'Write your final answer in plain text now using only the tool results already gathered above. If they say nothing about what was asked, say so clearly.',
+          },
+        ],
+        maxTokens: CHAT_SYNTHESIS_TOKENS,
+        lowEffort: true,
+      });
+      inputTokens = add(inputTokens, result.usage?.inputTokens);
+      outputTokens = add(outputTokens, result.usage?.outputTokens);
+    } catch (err) {
+      // A provider refuses this pass when the model reaches for a tool again. The person then gets the plain "no answer" line, not the provider's
+      // error. "Busy, try again in a minute" is passed on, because it is something they can act on.
+      if (!(err instanceof AppError) || err.code !== 'ERR-AI-PROVIDER') throw err;
+    }
   }
 
   const raw = chatReplyText(result.text);

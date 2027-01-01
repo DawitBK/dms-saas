@@ -517,7 +517,7 @@ export default function SearchPage() {
                           </span>{' '}
                           {submitted ? (
                             <>
-                              document matches for{' '}
+                              {results?.totalHits === 1 ? 'document' : 'documents'} with a matching title or number for{' '}
                               <span className="font-bold text-indigo-700">
                                 &ldquo;{submitted}&rdquo;
                               </span>
@@ -574,10 +574,10 @@ export default function SearchPage() {
                     <div className="bg-surface-card rounded-2xl border border-border p-12 text-center">
                       <AlertCircle className="h-10 w-10 text-text-muted/40 mx-auto mb-3" />
                       <p className="text-text-muted font-medium">
-                        No document matched by title or filter.
+                        {submitted ? 'No document has this in its title or number.' : 'No document matches these filters.'}
                       </p>
                       <p className="text-sm text-text-muted mt-1">
-                        Try different keywords or broaden your filters.
+                        {submitted ? 'Passages found inside documents are listed above, when there are any.' : 'Broaden your filters.'}
                       </p>
                     </div>
                   ) : (
