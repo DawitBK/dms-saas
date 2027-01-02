@@ -8,7 +8,8 @@
 import { llmChat, type LlmChatMessage, type LlmChatResult, type LlmToolDef } from '../ai/llmClient.js';
 import { AppError } from '../../core/AppError.js';
 import { chatReplyText, normaliseCitations } from './answer.js';
-import { verifyNames } from './nameCheck.js';
+import { WITHHELD_REPLY } from './assistantRules.js';
+import { verifyAnswer } from './nameCheck.js';
 
 export const CHAT_HISTORY_MESSAGES = 4;
 export const CHAT_HISTORY_CHARS = 500;
@@ -42,9 +43,11 @@ export async function runAssistantTurn(opts: {
   history: unknown;
   message: string;
   execute: (name: string, args: Record<string, unknown>) => Promise<string>;
+  /** How many matching documents the AI policy kept from the tools of this turn. */
+  withheld?: () => number;
 }): Promise<AssistantTurn> {
   const messages: LlmChatMessage[] = [...trimHistory(opts.history), { role: 'user', content: opts.message }];
-  const given: string[] = [opts.message]; // everything the model was given this turn; earlier answers are not part of it
+  const given: string[] = []; // what the tools returned this turn; earlier answers are not part of it
   let rounds = 1;
   let result = await llmChat({ system: opts.system, messages, tools: opts.tools, maxTokens: CHAT_MAX_ANSWER_TOKENS });
   let inputTokens = result.usage?.inputTokens;
@@ -90,6 +93,7 @@ export async function runAssistantTurn(opts: {
   }
 
   const raw = chatReplyText(result.text);
-  const checked = verifyNames(raw, given);
-  return { result, reply: checked.text, removedNames: checked.removed, rounds, inputTokens, outputTokens };
+  const checked = verifyAnswer(raw, given, opts.message);
+  const reply = (opts.withheld?.() ?? 0) > 0 ? `${checked.text}\n\n${WITHHELD_REPLY}` : checked.text;
+  return { result, reply, removedNames: checked.removed, rounds, inputTokens, outputTokens };
 }

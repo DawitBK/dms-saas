@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { execSync } from 'node:child_process';
 import path from 'node:path';
 import pg from 'pg';
+import { testDb } from './fixtures/db';
 import { apiLogin, apiGet, apiGetCached, bearer, createDraftDocument, type ApiSession } from './fixtures/api';
 
 /**
@@ -44,7 +45,7 @@ const get = <T = any>(s: ApiSession, p: string, expectOk = true) => call<T>('get
 const unwrap = <T = any>(r: { body: any }): T => (r.body?.data ?? r.body) as T;
 
 async function sql<T = any>(query: string, params: unknown[] = []): Promise<T[]> {
-  const db = new pg.Client({ host: 'localhost', port: 5432, user: 'postgres', password: process.env.PGPASSWORD ?? 'change-me-dev-password', database: 'DMS' });
+  const db = new pg.Client(testDb);
   await db.connect();
   try {
     await db.query("SELECT set_config('app.current_tenant', 'qa-lab', false)");

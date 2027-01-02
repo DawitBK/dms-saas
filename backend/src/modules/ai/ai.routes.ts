@@ -287,6 +287,7 @@ aiRoutes.post(
       execute: (name, args) => executeTool(name, args, req.user!, (n) => {
         withheldByAiPolicy = Math.max(withheldByAiPolicy, n);
       }),
+      withheld: () => withheldByAiPolicy,
     });
     const { result, reply, rounds: iterations, inputTokens, outputTokens } = turn;
 
@@ -295,7 +296,7 @@ aiRoutes.post(
       inputTokens: inputTokens ?? null, outputTokens: outputTokens ?? null,
     });
     if (turn.removedNames.length) logger.warn({ removed: turn.removedNames.length }, 'ai chat: a name that is not in the given text was taken out of the answer');
-    if (reply === NO_CHAT_ANSWER) {
+    if (reply.startsWith(NO_CHAT_ANSWER)) {
       // Which of the two it was (the round limit, or a model that said nothing) is only visible here.
       logger.warn(
         { rounds: iterations, pendingToolCalls: result.toolCalls.length, finishReason: result.finishReason ?? null, outputTokens: outputTokens ?? null },

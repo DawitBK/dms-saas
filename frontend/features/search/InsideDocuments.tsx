@@ -68,9 +68,6 @@ export function InsideDocuments({ query }: { query: string }) {
               ))}
             </ul>
           )}
-          {answer.withheldByAiPolicy > 0 && (
-            <p className="mt-2 text-xs text-text-muted">Some matching documents were not used because your AI policy keeps them away from AI.</p>
-          )}
           <p className="mt-2 text-xs text-text-muted">Written by AI. Open the source and check before relying on it.</p>
         </div>
       )}

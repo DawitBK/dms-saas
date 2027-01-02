@@ -11,6 +11,11 @@ that. Everything from this point forward gets a real entry.
 
 ## [Unreleased]
 
+- **A full name is no longer the only claim checked in an assistant answer.** After the name check, each sentence of an answer is compared with the text the model was given (`unsupportedFacts`, `modules/ai/groundedText.ts`), so a job title or a single first name that no document supports is left out, and the answer says that something was left out.
+- **The answer itself says when the AI policy kept documents away,** in the chat as well as in "Answer from these". The separate line under the search results is gone.
+- **A search for a document number returns only documents that hold that number,** in its name, title or text. Nothing else is added when none does.
+- **Text reading, summaries and suggested details are queued again.** Their job ids held a `:`, which the queue library refuses.
+- **An AI provider that cannot be reached answers `ERR-AI-UNREACHABLE` (502)** with a plain message, not an internal error.
 - **The assistant says when the AI policy kept documents away.** It used to answer that it found nothing while a document the same person could open held the answer. The line is written by DMS, not by the model, and shows under the answer as it does in Search. When the last plain-text pass of an empty answer is refused by the provider, the person gets the "no answer this time" line, not the provider's error.
 - **Search.** A document number is looked up as one whole and the exact match comes first. Words in quotes show only the passages that hold them, when there are any. With search by meaning on, a passage that shares one word with a longer question and is not close in meaning is no longer listed. The count above the results says what it counts (titles and numbers).
 - **Operations.** The lifecycle cards count every document, not the 50 newest, so they agree with the dashboard. System Health shows how many mails failed every attempt (`mailUndelivered` in `GET /operations/health`). `GET /documents` takes `isOnLegalHold=true`.

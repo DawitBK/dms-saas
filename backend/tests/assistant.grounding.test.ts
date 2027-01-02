@@ -33,7 +33,7 @@ jest.mock("../src/modules/feature-flags/featureFlags.service.js", () => ({ isEna
 jest.mock("../src/modules/documents/documents.service.js", () => ({ filterDocsByDetailAcl: jest.fn() }));
 
 import { answerFromDocuments, buildPrompt, NOT_FOUND } from "../src/modules/rag/answer.js";
-import { chatSystemPrompt, chatToolPassages, CHAT_PASSAGES_NOTE, GROUNDING_RULES, passageBlock, WITHHELD_NOTE } from "../src/modules/rag/assistantRules.js";
+import { chatSystemPrompt, chatToolPassages, CHAT_PASSAGES_NOTE, GROUNDING_RULES, NOT_FOUND_BY_POLICY, passageBlock, WITHHELD_NOTE, WITHHELD_REPLY } from "../src/modules/rag/assistantRules.js";
 
 // Two made-up people and a letter from one to the other about a third. The file was stored by a third person.
 const LETTER = {
@@ -202,5 +202,42 @@ describe("the assistant, a follow-up question and a letter written to one person
     expect(result.passages).toEqual([{ documentId: "d1", title: LETTER.title, addedBy: "Tomas Lindqvist", text: LETTER.content }]);
     // The writer's surname is in the text only as a signature, and the addressee's name has no surname anywhere the model is given.
     expect(JSON.stringify(result.passages)).not.toMatch(/Sam [A-Z][a-z]+/);
+  });
+});
+
+describe("Answer from these, when the AI policy hides documents", () => {
+  const user = { userId: "u", tenantId: "t1" } as never;
+  beforeEach(() => {
+    mockChat.mockReset();
+    mockRetrieve.mockReset();
+  });
+
+  it("does not claim the documents hold nothing: the answer says some were hidden", async () => {
+    mockRetrieve.mockResolvedValueOnce({ passages: [], meaningUsed: false, withheldByAiPolicy: 1 });
+    const out = await answerFromDocuments(user, "Who is Sam?");
+    expect(out.answer).toBe(`${NOT_FOUND_BY_POLICY}\n\n${WITHHELD_REPLY}`);
+    expect(out.answer).not.toContain(NOT_FOUND);
+    expect(mockChat).not.toHaveBeenCalled();
+  });
+
+  it("adds the same to an answer written from the other documents, and to the model's own not-found", async () => {
+    mockRetrieve.mockResolvedValue({ passages: [LETTER], meaningUsed: false, withheldByAiPolicy: 2 });
+    mockChat.mockResolvedValueOnce({ text: "Rita asks Sam to formalise her inspection duties [1].", toolCalls: [] });
+    const partial = await answerFromDocuments(user, "What does Rita ask Sam?");
+    expect(partial.answer).toBe(`Rita asks Sam to formalise her inspection duties [1].\n\n${WITHHELD_REPLY}`);
+    expect(partial.found).toBe(true);
+    mockChat.mockResolvedValueOnce({ text: NOT_FOUND, toolCalls: [] });
+    const none = await answerFromDocuments(user, "Who is Jonas?");
+    expect(none.answer).toBe(`${NOT_FOUND_BY_POLICY}\n\n${WITHHELD_REPLY}`);
+    expect(none.found).toBe(false);
+    expect(none.sources).toEqual([]);
+  });
+
+  it("takes a job title nobody wrote out of the answer", async () => {
+    mockRetrieve.mockResolvedValueOnce({ passages: [LETTER], meaningUsed: false, withheldByAiPolicy: 0 });
+    mockChat.mockResolvedValueOnce({ text: "Sam is the CTO [1].", toolCalls: [] });
+    const out = await answerFromDocuments(user, "Who is Sam?");
+    expect(out.answer).not.toContain("CTO");
+    expect(out.found).toBe(false);
   });
 });

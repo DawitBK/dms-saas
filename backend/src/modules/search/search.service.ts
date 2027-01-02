@@ -207,7 +207,7 @@ function buildFacetDistribution(hits: Array<Record<string, unknown>>, fields: st
 /** A document number, whole or in part: no spaces, with a dash and a digit (PROC-PO-20261211-0001). */
 export function looksLikeDocumentNumber(query: string): boolean {
   const q = query.trim();
-  return q.length >= 5 && !/\s/.test(q) && /-/.test(q) && /\d/.test(q);
+  return q.length >= 5 && !/\s/.test(q) && /[-/]/.test(q) && /\d/.test(q);
 }
 
 /** The document whose number (or title) is exactly what was typed comes first. The rest keep their order. */
@@ -269,8 +269,14 @@ export async function searchDocuments(user: CurrentUser, query: string, filters?
       } as any;
       // Meilisearch splits a document number at its dashes and then accepts documents that share only some of the parts, so one number brought
       // up twenty. Quoted, the parts must stand together. A number typed in part may find nothing that way, and is then searched as before.
-      let result = looksLikeDocumentNumber(query) ? await index.search(`"${query.trim().replace(/"/g, "")}"`, options) : null;
-      if (!result?.hits.length) result = await index.search(query, options);
+      const isNumber = looksLikeDocumentNumber(query);
+      let result = isNumber ? await index.search(`"${query.trim().replace(/"/g, "")}"`, options) : null;
+      if (!result?.hits.length) {
+        result = await index.search(query, options);
+        // Not found as it stands: then only documents whose own number or title holds what was typed, never ones sharing a part of it.
+        const wanted = query.trim().toLowerCase();
+        if (isNumber) result.hits = result.hits.filter((h: any) => [h.documentName, h.title].some((v) => String(v ?? "").toLowerCase().includes(wanted)));
+      }
 
       const candidateHits = result.hits as any[];
       const allowed = await Promise.all(candidateHits.map((hit) => isUserAllowedToReadDocument(user, hit)));
