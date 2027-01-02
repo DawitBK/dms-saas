@@ -37,6 +37,12 @@ export const WITHHELD_NOTE =
   'Some documents that match, and that this person can open, were kept away from you by the AI policy. Never say that the documents hold nothing on this: ' +
   'say that you found nothing in the documents the AI policy lets you read.';
 
+/** Written into the answer by the application itself, not by the model, whenever the AI policy kept a matching document back. */
+export const WITHHELD_REPLY =
+  'Some documents that match, and that you can open, are hidden from the assistant by the AI policy, so this answer does not use them.';
+/** Instead of "not found in the documents you can open", which is untrue when one of them was hidden. */
+export const NOT_FOUND_BY_POLICY = 'I found nothing in the documents the AI policy lets me read.';
+
 /** The system prompt of the compliance and document assistant (POST /ai/chat). */
 export function chatSystemPrompt(tenantId: string): string {
   return `You are DMS Compliance Assistant — an AI that helps administrators understand \

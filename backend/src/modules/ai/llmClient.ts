@@ -272,11 +272,16 @@ async function openAiCompatibleChat(
   let errBody = '';
   let waitedForRateLimit = false;
   for (let attempt = 1; attempt <= MAX_TOOL_USE_ATTEMPTS; attempt++) {
-    res = await fetch(`${cfg.baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
-      body: JSON.stringify(body),
-    });
+    try {
+      res = await fetch(`${cfg.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
+        body: JSON.stringify(body),
+      });
+    } catch {
+      // No answer at all (network down, blocked or timed out). Its own code: ERR-AI-PROVIDER means the provider replied with a refusal.
+      throw new AppError(502, 'ERR-AI-UNREACHABLE', `${cfg.provider} could not be reached. Try again in a minute.`);
+    }
     if (res.ok) break;
     errBody = await res.text().catch(() => '');
     if (res.status === 429) {

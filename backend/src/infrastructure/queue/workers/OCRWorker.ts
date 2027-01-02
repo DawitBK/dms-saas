@@ -249,12 +249,12 @@ export async function createOCRWorker() {
               aiQueue.add(
                 "summarize",
                 { documentId, versionId, tenantId, correlationId, operation: "AI_SUMMARIZE" },
-                { jobId: `${versionId}:summarize` },
+                { jobId: `${versionId}-summarize` },
               ),
               aiQueue.add(
                 "extract",
                 { documentId, versionId, tenantId, correlationId, operation: "AI_EXTRACT_METADATA" },
-                { jobId: `${versionId}:extract` },
+                { jobId: `${versionId}-extract` },
               ),
             ]);
             await aiQueue.close();
@@ -310,7 +310,7 @@ export async function createOCRWorker() {
         await queue.add(
           "ocr",
           { documentId: doc.id, versionId: doc.latestVersionId },
-          { jobId: `${doc.latestVersionId}:pdf-pending-requeue` },
+          { jobId: `${doc.latestVersionId}-pdf-pending-requeue` },
         );
       }
       await queue.close();

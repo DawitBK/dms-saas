@@ -53,10 +53,16 @@ describe('search — a document number', () => {
 
   it('typed in part is searched the usual way when the whole finds nothing', async () => {
     allowAll();
-    mockSearch.mockResolvedValueOnce({ hits: [] }).mockResolvedValueOnce({ hits: [hit('a')] });
+    mockSearch.mockResolvedValueOnce({ hits: [] }).mockResolvedValueOnce({ hits: [hit('a', { documentName: 'PROC-PO-20261211-0001' }), hit('b', { documentName: 'PROC-INV-20250102-0007' })] });
     const result = await searchDocuments(employee, 'PROC-PO-2026');
     expect(mockSearch.mock.calls.map((c) => c[0])).toEqual(['"PROC-PO-2026"', 'PROC-PO-2026']);
-    expect(result.totalHits).toBe(1);
+    expect(result.hits.map((h: { id: string }) => h.id)).toEqual(['a']);
+  });
+
+  it('that no document has brings up nothing, not the documents sharing a part of it', async () => {
+    allowAll();
+    mockSearch.mockResolvedValueOnce({ hits: [] }).mockResolvedValueOnce({ hits: [hit('b', { documentName: 'PROC-PO-20250102-0007' })] });
+    expect((await searchDocuments(employee, 'PROC-PO-20261211-9999')).totalHits).toBe(0);
   });
 
   it('puts the exact number first, and ordinary words are not touched', async () => {

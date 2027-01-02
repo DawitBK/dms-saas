@@ -49,6 +49,27 @@ export function quotedPhrases(query: string): string[] {
   return [...query.matchAll(/["“”]([^"“”]{3,})["“”]/g)].map((m) => m[1]!.trim()).filter((p) => /\s/.test(p)).slice(0, 5);
 }
 
+/** Document and reference numbers typed in a question (PROC-PO-20261211-0001, KG/HQ/FIN/IN/2026/00001), or the end of one. */
+export function documentNumbers(query: string): string[] {
+  const tokens = query.replace(/[\u2010-\u2015\u2212]/g, '-').match(/[A-Za-z0-9]+(?:[-/][A-Za-z0-9]+){2,}/g) ?? [];
+  return [...new Set(tokens.filter((t) => /[A-Za-z]/.test(t) && /\d{3}/.test(t)))].slice(0, 5);
+}
+
+/** The passages of documents that carry one of the numbers, as their own number or title or in their text. Their own comes first. */
+async function holdingNumbers(tenantId: string, numbers: string[]): Promise<Array<Ranked & { named: boolean }>> {
+  // The numbers hold only letters, digits, "-" and "/", none of which means anything to a regular expression. "-0001" is not "-00012".
+  const patterns = Object.fromEntries(numbers.map((n, i) => [`number${i}`, `(^|[^A-Za-z0-9])${n}($|[^0-9])`]));
+  const any = (column: string) => numbers.map((_, i) => `${column} ~* :number${i}`).join(' OR ');
+  const named = `(${any("coalesce(d.document_name, '')")} OR ${any("coalesce(d.title, '')")})`;
+  return sequelize.query<Ranked & { named: boolean }>(
+    `SELECT c.id, c.document_id AS "documentId", ${named} AS named ${SEARCHABLE}
+       AND (${named} OR ${any('c.content')})
+     ORDER BY named DESC, c.ordinal, c.id
+     LIMIT ${CANDIDATES}`,
+    { replacements: { tenantId, ...patterns }, type: QueryTypes.SELECT },
+  );
+}
+
 /** Which of these passages hold every quoted phrase, word for word (capitals and punctuation do not count). */
 async function holdingPhrases(tenantId: string, ids: string[], phrases: string[]): Promise<Set<string>> {
   const rows = await sequelize.query<{ id: string }>(
@@ -149,6 +170,17 @@ export async function retrievePassages(
     // Quotes ask for these exact words. When some passages hold them, only those are shown; when none do, the near matches still are.
     const exact = await holdingPhrases(tenantId, ranked.map((r) => r.id), phrases);
     if (exact.size) ranked = ranked.filter((r) => exact.has(r.id));
+  }
+  const numbers = documentNumbers(q);
+  if (numbers.length) {
+    // A number names one thing. Passages that only share part of it (every purchase order shares "PO") are not about it, so when nothing
+    // carries the number, nothing is returned.
+    const held = await holdingNumbers(tenantId, numbers);
+    const known = new Map(ranked.map((r) => [r.id, r]));
+    ranked = held
+      .map((h) => ({ named: h.named, hit: known.get(h.id) ?? { id: h.id, documentId: h.documentId, score: 0, matched: ['words' as const] } }))
+      .sort((a, b) => Number(b.named) - Number(a.named) || b.hit.score - a.hit.score)
+      .map((h) => h.hit);
   }
   const policy = forAi ? await getAiPolicy(tenantId) : null;
   const verdicts = new Map<string, boolean>();

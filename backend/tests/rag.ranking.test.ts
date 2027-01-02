@@ -13,14 +13,15 @@ jest.mock("../src/modules/documents/documents.service.js", () => ({ filterDocsBy
 jest.mock("../src/modules/search/search.service.js", () => ({ isUserAllowedToReadDocument: async () => true }));
 jest.mock("../src/modules/ai/aiPolicy.service.js", () => ({ aiMayHandleDocument: () => true, getAiPolicy: async () => ({}) }));
 
-import { quotedPhrases, retrievePassages } from "../src/modules/rag/retrieval.js";
+import { documentNumbers, quotedPhrases, retrievePassages } from "../src/modules/rag/retrieval.js";
 
 const user = { userId: "u", tenantId: "t", role: "ADMIN", roles: ["ADMIN"], permissions: [] } as never as Parameters<typeof retrievePassages>[0];
-type Fixture = { words: Array<{ id: string; weak?: boolean }>; meaning?: string[]; exact?: string[] };
-function database({ words, meaning = [], exact = [] }: Fixture) {
+type Fixture = { words: Array<{ id: string; weak?: boolean }>; meaning?: string[]; exact?: string[]; held?: Array<{ id: string; named?: boolean }> };
+function database({ words, meaning = [], exact = [], held = [] }: Fixture) {
   mockModel.mockReturnValue(meaning.length ? "m" : null);
   mockQuery.mockImplementation(async (sql: string, options: { replacements: { ids?: string[] } }) => {
     if (sql.includes("phraseto_tsquery")) return exact.map((id) => ({ id }));
+    if (sql.includes("~*")) return held.map((h) => ({ id: h.id, documentId: h.id, named: Boolean(h.named) }));
     if (sql.includes("plainto_tsquery")) return words.map((w) => ({ id: w.id, documentId: w.id, weak: Boolean(w.weak) }));
     if (sql.includes("c.embedding")) return meaning.map((id) => ({ id, documentId: id, embedding: [1, 0] }));
     return (options.replacements.ids ?? []).map((id) => ({ id, content: id, ordinal: 0 }));
@@ -54,5 +55,21 @@ describe("one shared word out of three or more", () => {
   it("is kept when there is no search by meaning to ask", async () => {
     database({ words: [{ id: "invoice", weak: true }] });
     expect(await found("employee maternity leave allowance")).toEqual(["invoice"]);
+  });
+});
+
+describe("a document number", () => {
+  it("is told apart from a date and from an ordinary hyphenated word", () => {
+    expect(documentNumbers("show PROC-PO-20261211-0001 please")).toEqual(["PROC-PO-20261211-0001"]);
+    expect(documentNumbers("KG/HQ/FIN/IN/2026/00001?")).toEqual(["KG/HQ/FIN/IN/2026/00001"]);
+    expect(documentNumbers("what changed on 2026-12-11 in the follow-up-2 note")).toEqual([]);
+  });
+  it("brings up only the documents that carry it, its own document first", async () => {
+    database({ words: [{ id: "other-order" }, { id: "letter" }, { id: "order" }], held: [{ id: "letter" }, { id: "order", named: true }] });
+    expect(await found("PROC-PO-20261211-0001")).toEqual(["order", "letter"]);
+  });
+  it("brings up nothing when no document carries it, rather than other orders", async () => {
+    database({ words: [{ id: "other-order" }] });
+    expect(await found("PROC-PO-20261211-9999")).toEqual([]);
   });
 });

@@ -4,6 +4,7 @@ import { apiLogin, apiGet, bearer, type ApiSession } from './fixtures/api';
 import { execSync } from 'node:child_process';
 import path from 'node:path';
 import pg from 'pg';
+import { testDb } from './fixtures/db';
 
 /**
  * Whole-lifecycle flows over the real HTTP API, signed in as the QA personas (tenant qa-lab, `npm run db:seed:qa`):
@@ -197,7 +198,7 @@ test('4. letter whose signer declines recovers on its own', async () => {
 });
 
 async function expireNow(requestId: string) {
-  const db = new pg.Client({ host: 'localhost', port: 5432, user: 'postgres', password: process.env.PGPASSWORD ?? 'change-me-dev-password', database: 'DMS' });
+  const db = new pg.Client(testDb);
   await db.connect();
   await db.query("SELECT set_config('app.current_tenant', 'qa-lab', false)");
   await db.query(`UPDATE signature_requests SET expires_at = now() - interval '1 hour' WHERE id = $1`, [requestId]);

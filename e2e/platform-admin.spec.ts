@@ -1,6 +1,7 @@
 import { test, expect, request, type Page, type Response } from '@playwright/test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import pg from 'pg';
+import { testDb } from './fixtures/db';
 import { apiLogin, apiGet, bearer, type ApiSession } from './fixtures/api';
 import { signIn } from './fixtures/app';
 
@@ -130,7 +131,7 @@ function leaks(text: string): string[] {
 }
 
 test.beforeAll(async () => {
-  const db = new pg.Client({ host: 'localhost', port: 5432, user: 'postgres', password: process.env.PGPASSWORD ?? 'change-me-dev-password', database: 'DMS' });
+  const db = new pg.Client(testDb);
   await db.connect();
   const { rows } = await db.query(
     `SELECT DISTINCT u.id, u.email FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id WHERE r.name = 'PLATFORM_ADMIN'`,

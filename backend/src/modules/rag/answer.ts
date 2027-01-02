@@ -6,8 +6,8 @@
 import { llmChat } from '../ai/llmClient.js';
 import type { AuthenticatedUser } from '../../shared/auth.js';
 import { retrievePassages, type Passage } from './retrieval.js';
-import { ASK_PASSAGE_LIMIT, GROUNDING_RULES, passageBlock } from './assistantRules.js';
-import { verifyNames } from './nameCheck.js';
+import { ASK_PASSAGE_LIMIT, GROUNDING_RULES, NOT_FOUND_BY_POLICY, NOT_FOUND_CONFIRM, WITHHELD_REPLY, passageBlock } from './assistantRules.js';
+import { verifyAnswer } from './nameCheck.js';
 
 export const NOT_FOUND = 'I could not find this in the documents you can open.';
 
@@ -67,7 +67,10 @@ export function citedNumbers(text: string, total: number): Set<number> {
 
 export async function answerFromDocuments(user: AuthenticatedUser, question: string): Promise<Answer> {
   const { passages, meaningUsed, withheldByAiPolicy } = await retrievePassages(user, question, { limit: ASK_PASSAGE_LIMIT, forAi: true });
-  if (!passages.length) return { answer: NOT_FOUND, found: false, sources: [], meaningUsed, withheldByAiPolicy };
+  const hidden = withheldByAiPolicy > 0;
+  if (!passages.length) {
+    return { answer: hidden ? `${NOT_FOUND_BY_POLICY}\n\n${WITHHELD_REPLY}` : NOT_FOUND, found: false, sources: [], meaningUsed, withheldByAiPolicy };
+  }
 
   let result = await llmChat({ system: SYSTEM, messages: [{ role: 'user', content: buildPrompt(question, passages) }], maxTokens: 800 });
   let inputTokens = result.usage?.inputTokens;
@@ -77,10 +80,11 @@ export async function answerFromDocuments(user: AuthenticatedUser, question: str
     inputTokens = inputTokens === undefined && result.usage?.inputTokens === undefined ? undefined : (inputTokens ?? 0) + (result.usage?.inputTokens ?? 0);
     outputTokens = outputTokens === undefined && result.usage?.outputTokens === undefined ? undefined : (outputTokens ?? 0) + (result.usage?.outputTokens ?? 0);
   }
-  const given = [question, ...passages.flatMap((p) => [p.title, p.addedBy ?? '', p.content])];
-  const answer = verifyNames(normaliseCitations((result.text ?? '').trim()) || NOT_FOUND, given).text;
-  const found = !answer.includes(NOT_FOUND);
-  const cited = found ? citedNumbers(answer, passages.length) : new Set<number>();
+  const given = passages.flatMap((p) => [p.title, p.addedBy ?? '', p.content]);
+  const checked = verifyAnswer(normaliseCitations((result.text ?? '').trim()) || NOT_FOUND, given, question).text;
+  const found = !checked.includes(NOT_FOUND) && !checked.startsWith(NOT_FOUND_CONFIRM);
+  const cited = found ? citedNumbers(checked, passages.length) : new Set<number>();
+  const answer = hidden ? `${checked === NOT_FOUND ? NOT_FOUND_BY_POLICY : checked}\n\n${WITHHELD_REPLY}` : checked;
   return {
     answer,
     found,

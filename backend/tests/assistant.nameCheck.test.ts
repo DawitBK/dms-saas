@@ -1,10 +1,10 @@
 // The code check behind the assistant's rules, the size limits that keep a request under the provider's per-minute token limit, and the
 // wait-once-then-say-so behaviour on a rate-limit answer. Every person here is made up.
 
-import { nameCandidates, squash, verifyNames } from "../src/modules/rag/nameCheck.js";
+import { FACT_NOTE, nameCandidates, squash, verifyAnswer, verifyNames } from "../src/modules/rag/nameCheck.js";
 import { AppError } from "../src/core/AppError.js";
 import { NO_CHAT_ANSWER } from "../src/modules/rag/answer.js";
-import { NOT_FOUND_CONFIRM } from "../src/modules/rag/assistantRules.js";
+import { NOT_FOUND_CONFIRM, WITHHELD_REPLY } from "../src/modules/rag/assistantRules.js";
 
 const mockChat = jest.fn();
 jest.mock("../src/modules/ai/llmClient.js", () => {
@@ -189,5 +189,45 @@ describe("rateLimitWaitMs", () => {
     expect(rateLimitWaitMs(null, "try again in 450ms")).toBe(1000);
     expect(rateLimitWaitMs(null, "something else")).toBe(5000);
     expect(rateLimitWaitMs("9999", "")).toBe(RATE_LIMIT_MAX_WAIT_MS);
+  });
+});
+
+describe("verifyAnswer: facts that are not full names", () => {
+  const records = [JSON.stringify({ passages: [{ title: "Pump note", text: "Hi Sam (Chief Engineer),\nthe pump costs 4,200.\nThank you,\nRita Okafor" }] })];
+
+  it("takes out a job title given to a first name, which the full-name check lets through", () => {
+    expect(verifyNames("Sam is the CTO.", records).removed).toEqual([]);
+    const out = verifyAnswer("Sam is the CTO.", records, "who is sam");
+    expect(out.removed).toEqual(["CTO"]);
+    expect(out.text).toBe(NOT_FOUND_CONFIRM);
+  });
+
+  it("does not let the question vouch for a claim, only for a denial", () => {
+    expect(verifyAnswer("Yes, Sam is the CTO.", records, "is Sam the CTO?").text).toBe(NOT_FOUND_CONFIRM);
+    const denial = "I found nothing that says Sam is the CTO.";
+    expect(verifyAnswer(denial, records, "is Sam the CTO?")).toEqual({ text: denial, removed: [] });
+  });
+
+  it("keeps the supported lines as written, citations and list markers included, and drops an invented figure", () => {
+    const out = verifyAnswer("- Sam is addressed as **Chief Engineer** in a note from Rita Okafor [1].\n- The pump costs 9,900.", records, "what about the pump");
+    expect(out.removed).toEqual(["9,900"]);
+    expect(out.text).toBe(`- Sam is addressed as **Chief Engineer** in a note from Rita Okafor [1].\n\n${FACT_NOTE}`);
+  });
+
+  it("reads a record's escaped line breaks as breaks", () => {
+    const answer = "The note is signed by Rita Okafor and says the pump costs 4,200.";
+    expect(verifyAnswer(answer, records, "what does the note say")).toEqual({ text: answer, removed: [] });
+  });
+});
+
+describe("runAssistantTurn and the AI policy", () => {
+  beforeEach(() => mockChat.mockReset());
+  const turn = (withheld: number) =>
+    runAssistantTurn({ system: "rules", tools: [], history: [], message: "who is sam", execute: async () => "{}", withheld: () => withheld });
+
+  it("writes into the answer itself that documents were hidden", async () => {
+    mockChat.mockResolvedValue({ text: "I found nothing about that.", toolCalls: [] });
+    expect((await turn(2)).reply).toBe(`I found nothing about that.\n\n${WITHHELD_REPLY}`);
+    expect((await turn(0)).reply).toBe("I found nothing about that.");
   });
 });
